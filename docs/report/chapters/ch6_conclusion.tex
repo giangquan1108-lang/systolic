@@ -1,0 +1,36 @@
+\chapter{Kết luận và hướng phát triển}\label{ch:conclusion}
+
+\section{Kết quả đạt được}
+
+Đối chiếu với các mục tiêu ở \cref{ch:overview}, nhóm em đã làm được những việc sau.
+
+Về thiết kế, bộ gia tốc gồm bốn module \sig{pe}, \sig{skew\_buffer}, \sig{systolic\_array} và \sig{matmul\_accel}, viết bằng SystemVerilog, tham số hóa theo $N$, $DW$, $ACC\_W$ và tổng hợp được. Về kiểm thử, cả bốn cấp test đều đạt trên Verilator, với $N$ từ 1 đến 16, gồm cả $N$ lẻ và $N$ không phải lũy thừa của 2; test cấp hệ thống được chạy đối chiếu trên Icarus Verilog với $N=4$ và $N=5$. Khi cấy lỗi, bộ test phát hiện đủ 6 trên 6 đột biến. Độ trễ đo được bằng đúng $3N$ chu kỳ như tính toán, nên riêng phần tính nhanh hơn CPU tuần tự lý tưởng $N^2/3$ lần. Khi tổng hợp cho FPGA Xilinx 7-series, tài nguyên tăng theo $N^2$ và mỗi PE dùng đúng một khối DSP48E1.
+
+Có hai điều nhóm rút ra rõ nhất sau đề tài. Điều thứ nhất là tính nhanh chưa phải là tất cả: mảng $16\times16$ tính nhanh hơn CPU khoảng 85 lần, nhưng vì nạp dữ liệu quá chậm nên cả phiên chỉ nhanh hơn khoảng 5 lần. Điều thứ hai là testbench báo PASS chưa đủ để tin thiết kế đúng: nếu không thử cấy lỗi, nhóm đã không biết test cấp hệ thống bỏ lọt lỗi M6.
+
+\section{Hướng phát triển}
+
+\subsection{Chia khối (tiling) cho ma trận lớn}
+Để nhân $A\in\mathbb{Z}^{M\times K}$ với $B\in\mathbb{Z}^{K\times P}$ bất kỳ trên mảng $N\times N$, chia ma trận thành các khối $N\times N$:
+\begin{equation}\label{eq:tiling}
+  C_{IJ} \;=\; \sum_{T=0}^{\lceil K/N\rceil-1} A_{IT}\,B_{TJ},
+\end{equation}
+trong đó $A_{IT}$, $B_{TJ}$, $C_{IJ}$ là các khối $N\times N$ (đệm 0 ở biên). Phần cứng chỉ cần bỏ pha CLEAR giữa các khối $T$ để tích lũy tiếp vào \sig{acc}, kèm một bộ điều khiển địa chỉ duyệt các khối.
+
+\subsection{Gối đầu các phép nhân (pipelining)}
+Vì PE$(0,0)$ rảnh ngay sau $N$ chu kỳ, phép nhân tiếp theo có thể bắt đầu cấp dữ liệu trong lúc phép nhân trước đang xả. Muốn vậy, kết quả cũ phải được chuyển ra khỏi \sig{acc} trước khi bị ghi đè, ví dụ dùng hai thanh ghi tích lũy luân phiên hoặc dịch kết quả ra theo cột. Khi đó hiệu suất PE tiến tới 100\% và thông lượng đạt $N^2$ MAC/chu kỳ.
+
+\subsection{Mở rộng băng thông vào/ra}
+\begin{itemize}
+  \item Ghi một hàng ($N$ phần tử) mỗi chu kỳ thay vì một phần tử: thời gian nạp giảm từ $2N^2$ xuống $2N$ chu kỳ.
+  \item Dùng \emph{double buffering}: hai bộ đệm A/B luân phiên, máy chủ nạp ma trận kế tiếp trong lúc mảng đang tính.
+  \item Gắn giao diện chuẩn (AXI4-Stream/AXI4-Lite) kèm DMA để tích hợp với bộ xử lý (ví dụ lõi ARM trên Zynq hoặc lõi RISC-V).
+\end{itemize}
+
+\subsection{Các hướng khác}
+\begin{itemize}
+  \item Hiện thực kiểu Weight-Stationary để so sánh tài nguyên và hiệu năng với Output-Stationary trên cùng bài toán.
+  \item Hỗ trợ thêm định dạng số (INT4, INT16, số thực bfloat16) và khối lượng tử hóa lại (requantization) ở đầu ra.
+  \item Triển khai lên bo mạch FPGA, phân tích thời gian tĩnh và đo công suất; viết chương trình điều khiển để chạy một lớp mạng nơ-ron thực tế.
+  \item Bổ sung kiểm chứng hình thức (SystemVerilog Assertions) và đo độ phủ chức năng (functional coverage).
+\end{itemize}

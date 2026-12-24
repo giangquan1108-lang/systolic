@@ -1,0 +1,141 @@
+\chapter{Cơ sở lý thuyết}\label{ch:theory}
+
+Trước khi đi vào thiết kế, chương này trình bày phần kiến thức nền mà nhóm dựa vào: mảng systolic là gì, có những cách nào để đặt phép nhân ma trận lên mảng, và làm sao để dữ liệu đến đúng PE vào đúng lúc.
+
+\section{Mảng systolic}
+
+Theo Kung~\cite{kung1982}, mảng systolic là một mạng các phần tử xử lý nối cục bộ với nhau và chạy theo cùng một xung nhịp. Ở mỗi nhịp, PE nhận dữ liệu từ phần tử bên cạnh, làm một phép tính đơn giản rồi chuyển dữ liệu đi tiếp.
+
+Cách tổ chức này có mấy điểm lợi. Vì mọi PE giống hệt nhau nên chỉ cần thiết kế và kiểm thử kỹ một PE; muốn mảng lớn hơn thì thêm hàng, thêm cột. Dây chỉ nối giữa các PE kề nhau nên dây ngắn và không dài thêm khi mảng to ra. Đường tới hạn (\emph{critical path}) nằm gọn trong một PE, nhờ đó tần số gần như không giảm khi tăng $N$. Trong cùng một chu kỳ, nhiều PE làm việc trên các dữ liệu khác nhau, giống một đường ống (pipeline) trải ra theo không gian. Cuối cùng, một giá trị chỉ cần nạp vào biên mảng một lần nhưng được dùng ở nhiều PE trên đường đi, nên mảng cần ít băng thông bộ nhớ hơn hẳn.
+
+\section{Ánh xạ phép nhân ma trận lên mảng hai chiều}
+
+\Cref{eq:gemm} có không gian lặp ba chiều $(i,j,k)$, mỗi điểm ứng với một phép MAC $A_{ik}B_{kj}$. Một mảng PE hai chiều chỉ có hai chiều không gian, nên ta phải \emph{chiếu} không gian lặp 3D xuống mảng 2D, chiều còn lại trở thành \emph{thời gian}. Trong ba toán hạng $A$, $B$, $C$, mỗi toán hạng chỉ phụ thuộc vào hai trong ba chỉ số:
+\[
+  A_{ik}\ \text{không phụ thuộc } j, \qquad
+  B_{kj}\ \text{không phụ thuộc } i, \qquad
+  C_{ij}\ \text{không phụ thuộc } k .
+\]
+Nếu chiếu theo chiều $k$ (PE $(i,j)$ thực hiện mọi phép MAC có cùng $i,j$), thì $C_{ij}$ đứng yên trong PE còn $A$, $B$ di chuyển; đó là kiểu \emph{Output-Stationary}. Chiếu theo $i$ hay $j$ sẽ cho các kiểu giữ cố định $B$ (trọng số) hoặc $A$ (đầu vào).
+
+\section{Các kiểu luồng dữ liệu}\label{sec:dataflow}
+
+Người ta thường gọi tên kiểu luồng dữ liệu theo toán hạng được giữ cố định trong PE~\cite{sze2017},~\cite{chen2016}. Với phép nhân ma trận có ba kiểu như \cref{fig:dataflows}; \cref{tab:dataflow} so sánh chúng.
+
+\begin{figure}[htbp]
+\centering
+\caption{Ba kiểu luồng dữ liệu trên mảng systolic $3\times3$. Ký hiệu trong ô là dữ liệu được giữ cố định trong PE}\label{fig:dataflows}
+\begin{tikzpicture}[
+  pe/.style={draw=navy,fill=lightblue,minimum size=0.62cm,inner sep=0pt,font=\scriptsize},
+  ar/.style={-{Stealth[length=1.6mm]},thick},
+  scale=1]
+  \foreach \ox/\title/\st/\h/\v/\out in {
+      0/{(a) Output-Stationary}/{$C_{ij}$}/{$A$}/{$B$}/{},
+      5.0/{(b) Weight-Stationary}/{$B_{kj}$}/{$A$}/{$C$ (tổng riêng)}/{},
+      10.0/{(c) Input-Stationary}/{$A_{ik}$}/{$B$}/{$C$ (tổng riêng)}/{}} {
+    \begin{scope}[xshift=\ox cm]
+      \foreach \r in {0,1,2} \foreach \c in {0,1,2}
+        \node[pe] (p\r\c) at (\c*0.85,-\r*0.85) {\st};
+      \foreach \r in {0,1,2} {
+        \draw[ar,hustred] ($(p\r0.west)+(-0.45,0)$) -- (p\r0.west);
+        \foreach \c/\cn in {0/1,1/2} \draw[ar,hustred] (p\r\c.east) -- (p\r\cn.west);
+      }
+      \foreach \c in {0,1,2} {
+        \draw[ar,okgreen] ($(p0\c.north)+(0,0.45)$) -- (p0\c.north);
+        \foreach \r/\rn in {0/1,1/2} \draw[ar,okgreen] (p\r\c.south) -- (p\rn\c.north);
+      }
+      \node[font=\scriptsize,hustred,anchor=east] at ($(p10.west)+(-0.5,0)$) {\h};
+      \node[font=\scriptsize,okgreen,anchor=south] at ($(p01.north)+(0,0.45)$) {\v};
+      \node[font=\small\bfseries,anchor=north] at ($(p21.south)+(0,-0.25)$) {\title};
+    \end{scope}
+  }
+\end{tikzpicture}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{So sánh các kiểu luồng dữ liệu cho phép nhân ma trận}\label{tab:dataflow}
+\small
+\begin{tabularx}{\textwidth}{@{}l*{3}{>{\raggedright\arraybackslash}X}@{}}
+\toprule
+& \textbf{Output-Stationary (OS)} & \textbf{Weight-Stationary (WS)} & \textbf{Input-Stationary (IS)} \\
+\midrule
+Giữ cố định trong PE & Tổng tích lũy $C_{ij}$ & Trọng số $B_{kj}$ & Đầu vào $A_{ik}$ \\
+Dữ liệu di chuyển & $A$ ngang, $B$ dọc & $A$ ngang, tổng riêng dọc & $B$ ngang, tổng riêng dọc \\
+Bộ cộng tích lũy & Trong mỗi PE, $ACC\_W$ bit & Truyền tổng riêng $ACC\_W$ bit giữa các PE & Như WS \\
+Đọc kết quả & Sau khi tính xong, đọc từ các PE & Chảy ra ở hàng dưới cùng & Chảy ra ở hàng dưới cùng \\
+Ưu điểm & Đơn giản; dây nối giữa PE hẹp ($DW$ bit); không cần nạp trước trọng số & Tái sử dụng trọng số tối đa, hợp với suy luận CNN (trọng số cố định) & Tái sử dụng đầu vào tối đa \\
+Nhược điểm & Cần cơ chế xả/đọc kết quả & Phải nạp trước trọng số; dây dọc rộng $ACC\_W$ bit & Như WS \\
+Ví dụ & ShiDianNao~\cite{sze2017}, nhiều thiết kế học thuật & Google TPU~\cite{jouppi2017} & Ít phổ biến hơn \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Nhóm chọn kiểu Output-Stationary vì ba lý do. Một là bài toán ở đây là phép nhân tổng quát $C = A\times B$, cả $A$ lẫn $B$ đều đổi sau mỗi lần tính, nên lợi thế ``giữ trọng số'' của WS không còn nhiều ý nghĩa, trong khi OS không cần pha nạp trước trọng số. Hai là dữ liệu chạy giữa các PE chỉ rộng $DW = 8$ bit, thay vì tổng riêng 32 bit như WS, nên ít dây và ít thanh ghi hơn. Ba là mỗi PE tự giữ kết quả của mình: khi gỡ lỗi chỉ cần nhìn vào PE$(i,j)$ là biết $C_{ij}$ đang đúng hay sai, điều này giúp ích nhiều trong lúc kiểm thử.
+
+\section{Lập lịch thời gian và kỹ thuật lệch pha (skew)}\label{sec:skew}
+
+Trong kiểu OS, PE$(i,j)$ phải nhận được cặp $(A_{ik}, B_{kj})$ \emph{cùng một chu kỳ} với mọi $k$. Phần tử $A_{ik}$ đi vào mảng từ biên trái ở hàng $i$ và mất $j$ chu kỳ để đi tới cột $j$; phần tử $B_{kj}$ đi vào từ biên trên ở cột $j$ và mất $i$ chu kỳ để tới hàng $i$. Nếu đưa $A_{ik}$ vào biên trái ở thời điểm $t_A$ và $B_{kj}$ vào biên trên ở thời điểm $t_B$, chúng gặp nhau tại PE$(i,j)$ khi
+\[
+  t_A(i,k) + j \;=\; t_B(k,j) + i .
+\]
+Chọn lịch $t_A(i,k) = k + i$ và $t_B(k,j) = k + j$ thì cả hai vế bằng nhau và bằng
+\begin{equation}\label{eq:schedule}
+  \boxed{\,t(i,j,k) = k + i + j\,}
+\end{equation}
+Nói cách khác, hàng $i$ của $A$ phải vào mảng chậm hơn hàng 0 đúng $i$ chu kỳ, còn cột $j$ của $B$ chậm hơn cột 0 đúng $j$ chu kỳ. Vì thế dữ liệu đi vào mảng có dạng hình bình hành (\cref{fig:skew}). Việc làm trễ này gọi là \emph{skew}; trong thiết kế, nó được làm bằng một bộ đệm thanh ghi hình tam giác (\cref{sec:skewhw}).
+
+\begin{figure}[htbp]
+\centering
+\caption{Dữ liệu vào mảng $4\times4$ sau khi skew: $a_{ik}$ và $b_{kj}$ gặp nhau tại PE$_{ij}$ ở chu kỳ $k+i+j$}\label{fig:skew}
+\begin{tikzpicture}[
+  pe/.style={draw=navy,fill=lightblue,minimum size=0.8cm,inner sep=0pt,font=\scriptsize},
+  dat/.style={font=\scriptsize,inner sep=1pt},
+  ar/.style={-{Stealth[length=1.5mm]},thick}]
+  \def\s{1.05}
+  \foreach \r in {0,...,3} \foreach \c in {0,...,3}
+    \node[pe] (p\r\c) at (\c*\s,-\r*\s) {PE\textsubscript{\r\c}};
+  % A skewed (left)
+  \foreach \r in {0,...,3} {
+    \foreach \k in {0,...,3} {
+      \pgfmathtruncatemacro{\pos}{\k+\r}
+      \node[dat,hustred] at (-0.95-\pos*0.62,-\r*\s) {$a_{\r\k}$};
+    }
+    \draw[ar,hustred] (-0.75,-\r*\s) -- (p\r0.west);
+  }
+  % B skewed (top)
+  \foreach \c in {0,...,3} {
+    \foreach \k in {0,...,3} {
+      \pgfmathtruncatemacro{\pos}{\k+\c}
+      \node[dat,okgreen] at (\c*\s,0.95+\pos*0.5) {$b_{\k\c}$};
+    }
+    \draw[ar,okgreen] (\c*\s,0.75) -- (p0\c.north);
+  }
+  \foreach \r in {0,...,3} \foreach \c/\cn in {0/1,1/2,2/3}
+    \draw[ar,hustred!70] (p\r\c.east) -- (p\r\cn.west);
+  \foreach \c in {0,...,3} \foreach \r/\rn in {0/1,1/2,2/3}
+    \draw[ar,okgreen!70] (p\r\c.south) -- (p\rn\c.north);
+  \node[font=\scriptsize,align=center,black!70] at (-3.4,1.4) {Hàng $i$ trễ $i$ chu kỳ\\(phần tử gần mảng vào trước)};
+  \node[font=\scriptsize,align=left,black!70,anchor=west] at (4.1,3.2) {Cột $j$ trễ $j$ chu kỳ};
+\end{tikzpicture}
+\end{figure}
+
+Từ \cref{eq:schedule}, phép MAC cuối cùng xảy ra tại PE$(N-1,N-1)$ với $k=N-1$, ở chu kỳ $t_{\max} = 3(N-1) = 3N-3$. Do đó, kể từ lúc đưa cột/hàng đầu tiên vào, cần $3N-2$ chu kỳ để mảng tính xong. Mỗi PE chỉ bận đúng $N$ chu kỳ liên tiếp (từ $i+j$ đến $i+j+N-1$), tạo thành ``mặt sóng'' tính toán lan theo đường chéo từ góc trên trái xuống góc dưới phải.
+
+\section{Biểu diễn số và độ rộng bộ tích lũy}\label{sec:arith}
+
+Đầu vào là số nguyên bù hai 8 bit: $a,b\in[-128,127]$. Tích lớn nhất về độ lớn là $(-128)\times(-128) = 2^{14}$, nên tích cần 16 bit có dấu. Tổng của $N$ tích có độ lớn tối đa $N\cdot2^{14}$, cần
+\begin{equation}\label{eq:accw}
+  ACC\_W_{\min} \;=\; 2\cdot DW + \lceil \log_2 N \rceil \quad\text{bit}.
+\end{equation}
+Với $N=16$ chỉ cần $16+4=20$ bit. Nhóm vẫn chọn $ACC\_W=32$ bit: dư khá nhiều so với mức cần, nhưng đổi lại không phải lo tràn số cho tới $N=2^{16}$, và khớp luôn với kiểu INT32 quen thuộc.
+
+\section{Các chỉ số đánh giá hiệu năng}\label{sec:metrics}
+
+Để so sánh các phương án, báo cáo dùng bốn đại lượng sau:
+\begin{itemize}
+  \item \textbf{Độ trễ} $L$: số chu kỳ từ lúc bắt đầu đến khi có kết quả cho một phép nhân.
+  \item \textbf{Thông lượng}: số phép MAC trung bình mỗi chu kỳ, $\text{TP} = N^3 / L$.
+  \item \textbf{Hiệu suất sử dụng PE}: $U = \text{TP} / N^2$ (mảng có $N^2$ PE, đỉnh lý thuyết $N^2$ MAC/chu kỳ).
+  \item \textbf{Tăng tốc} so với CPU tuần tự lý tưởng (1 MAC/chu kỳ): $S = N^3 / L$.
+\end{itemize}

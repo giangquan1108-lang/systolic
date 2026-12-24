@@ -1,0 +1,25 @@
+[*] GTKWave save file - systolic array N=4, kich ban directed
+[timestart] 360000
+[size] 1460 560
+[pos] 10 10
+[signals_width] 250
+@28
+tb_matmul_accel.clk
+tb_matmul_accel.start
+@2024
+^1 ../docs/screenshots_src/state_filter.txt
+tb_matmul_accel.dut.state[2:0]
+@28
+tb_matmul_accel.dut.busy
+@22
++{a_skew} tb_matmul_accel.dut.a_skew[31:0]
++{b_skew} tb_matmul_accel.dut.b_skew[31:0]
+@424
++{acc PE(0,0)} tb_matmul_accel.dut.u_array.g_row[0].g_col[0].u_pe.acc[31:0]
++{acc PE(3,0)} tb_matmul_accel.dut.u_array.g_row[3].g_col[0].u_pe.acc[31:0]
++{acc PE(0,3)} tb_matmul_accel.dut.u_array.g_row[0].g_col[3].u_pe.acc[31:0]
++{acc PE(3,3)} tb_matmul_accel.dut.u_array.g_row[3].g_col[3].u_pe.acc[31:0]
+@28
+tb_matmul_accel.dut.done
+@24
+tb_matmul_accel.dut.perf_cycles[31:0]

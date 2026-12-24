@@ -1,0 +1,238 @@
+\chapter{Kiểm thử và mô phỏng}\label{ch:verif}
+
+Chương này trình bày cách nhóm kiểm thử bộ gia tốc: môi trường kiểm thử, kế hoạch, kết quả, và những lỗi đã gặp trong lúc làm.
+
+\section{Môi trường kiểm thử}
+
+\subsection{Cấu trúc testbench tự kiểm tra}
+
+Tất cả testbench của nhóm đều thuộc loại tự kiểm tra (\emph{self-checking}). Testbench tự sinh dữ liệu, tự tính kết quả đúng bằng một mô hình chuẩn (\emph{golden model}) viết theo đúng \cref{eq:gemm}, rồi so với đầu ra của DUT; cuối cùng nó in ra \texttt{ALL TESTS PASSED} hoặc \texttt{SOME TESTS FAILED}. Làm như vậy thì không phải ngồi soi dạng sóng bằng mắt, và chạy lại toàn bộ test chỉ mất một lệnh. \Cref{fig:tb} là cấu trúc testbench cấp hệ thống.
+
+\begin{figure}[htbp]
+\centering
+\caption{Cấu trúc testbench cấp hệ thống}\label{fig:tb}
+\begin{tikzpicture}[
+  blk/.style={draw=navy,fill=lightblue,thick,rounded corners=2pt,align=center,font=\small,minimum height=1.0cm,minimum width=2.6cm},
+  dut/.style={draw=hustred,fill=hustred!8,thick,rounded corners=2pt,align=center,font=\small,minimum height=1.6cm,minimum width=2.8cm},
+  ar/.style={-{Stealth[length=2mm]},thick},
+  lbl/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+  \node[blk] (gen) at (0,0) {Bộ sinh kịch bản\\\scriptsize có hướng / biên / ngẫu nhiên};
+  \node[blk] (drv) at (4.2,0) {Driver\\\scriptsize task \sig{load\_mats}, \sig{start}};
+  \node[dut] (dut) at (8.4,0) {DUT\\\sig{matmul\_accel}};
+  \node[blk] (gold) at (4.2,-2.3) {Mô hình chuẩn\\\scriptsize \sig{golden()}: 3 vòng lặp};
+  \node[blk] (mon) at (8.4,-2.3) {Monitor\\\scriptsize đọc \sig{rd\_data}, \sig{perf\_cycles}};
+  \node[blk,minimum width=3.2cm] (sb) at (6.3,-4.4) {Bộ so sánh + thống kê\\\scriptsize PASS/FAIL, số chu kỳ};
+  \draw[ar] (gen) -- node[lbl,above]{$A,B$} (drv);
+  \draw[ar] (drv) -- (dut);
+  \draw[ar] (gen) |- node[lbl,pos=0.75,above]{$A,B$} (gold);
+  \draw[ar] (dut) -- (mon);
+  \draw[ar] (gold) |- node[lbl,pos=0.3,left]{$C_{\text{ref}}$} (sb);
+  \draw[ar] (mon) |- node[lbl,pos=0.3,right]{$C_{\text{DUT}}$} (sb);
+  \begin{scope}[on background layer]
+    \node[draw=black!40,dashed,rounded corners,fit=(gen)(dut)(sb),inner sep=8pt,
+      label={[font=\small\itshape,anchor=north west]north west:tb\_matmul\_accel}] {};
+  \end{scope}
+\end{tikzpicture}
+\end{figure}
+
+\subsection{Công cụ và cấu hình}
+\begin{itemize}
+  \item Trình mô phỏng chính: Verilator 5.020 (\texttt{--binary --timing}, bật cảnh báo \texttt{-Wall}, chỉ tắt vài cảnh báo về tên file, tín hiệu không dùng và phép gán blocking).
+  \item Trình mô phỏng kiểm tra chéo: Icarus Verilog 12.0 (\texttt{-g2012}). Chạy trên hai trình mô phỏng độc lập giúp phát hiện các đoạn mã có hành vi phụ thuộc công cụ.
+  \item Xung nhịp 100\,MHz (chu kỳ 10\,ns) trong mô phỏng; dữ liệu đặt ở cạnh xuống, lấy mẫu ở cạnh lên để tránh tranh chấp.
+  \item Bộ sinh số ngẫu nhiên dùng hạt giống (seed) cố định nên mọi lần chạy cho cùng kết quả và lỗi tái hiện được.
+\end{itemize}
+
+Các ảnh chụp màn hình trong chương này được chụp trực tiếp lúc chạy lệnh trên Linux; ngoài việc cắt bỏ phần nền màn hình quanh cửa sổ, ảnh không bị chỉnh sửa gì. Lệnh nào cho ra kết quả nào đều hiện ngay trong ảnh, và có thể chạy lại đúng các lệnh đó theo hướng dẫn ở \cref{app:howto}.
+
+\section{Kế hoạch kiểm thử}\label{sec:testplan}
+
+Nhóm chia kiểm thử thành bốn cấp, đi từ module nhỏ nhất lên toàn hệ thống (\cref{tab:levels}); các kịch bản cấp hệ thống nằm ở \cref{tab:scenarios}. Test từng module riêng trước giúp biết lỗi nằm ở đâu nhanh hơn. Ngoài ra, như \cref{sec:mutation} sẽ cho thấy, nó còn bắt được những lỗi mà test cấp hệ thống bỏ sót.
+
+\begin{table}[H]
+\centering
+\caption{Các cấp kiểm thử}\label{tab:levels}
+\small
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+\textbf{Cấp} & \textbf{Testbench / DUT} & \textbf{Nội dung kiểm tra} \\
+\midrule
+Đơn vị & \sig{tb\_pe} / \sig{pe} & MAC có dấu với 2000 bộ giá trị ngẫu nhiên; valid ngẫu nhiên (90\%); \sig{clear} ngẫu nhiên (1\%) và ưu tiên hơn MAC; dữ liệu chuyển tiếp trễ đúng 1 chu kỳ; tích lũy 64 lần các giá trị biên \\
+Đơn vị & \sig{tb\_skew\_buffer} / \sig{skew\_buffer} & Mỗi chu kỳ đưa dữ liệu ngẫu nhiên vào mọi lane; kiểm tra \sig{out[l]}$(t)$ = \sig{in[l]}$(t-l)$ cho cả dữ liệu và valid; giá trị reset \\
+Tích hợp & \sig{tb\_systolic\_array} / \sig{systolic\_array} & Testbench tự tạo dữ liệu đã skew theo \cref{eq:schedule} (độc lập với \sig{skew\_buffer}), chạy 20 phép nhân ngẫu nhiên có \sig{clear} xen giữa \\
+Hệ thống & \sig{tb\_matmul\_accel} / \sig{matmul\_accel} & Cả quy trình nạp dữ liệu, start, chờ done, đọc kết quả; 61 kịch bản cho mỗi $N$ (\cref{tab:scenarios}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Các kịch bản kiểm thử cấp hệ thống}\label{tab:scenarios}
+\small
+\begin{tabularx}{\textwidth}{@{}lp{2.5cm}X>{\RaggedRight\arraybackslash}p{4.4cm}@{}}
+\toprule
+\textbf{ID} & \textbf{Kịch bản} & \textbf{Dữ liệu / thao tác} & \textbf{Mục đích} \\
+\midrule
+T1 & \texttt{directed} & $A_{ij}=i+j+1$, $B_{ij}=i-j$ & Kết quả dễ tính tay, có số âm \\
+T2 & \texttt{zero} & $A=0$, $B$ ngẫu nhiên & $C$ phải bằng 0 \\
+T3 & \texttt{identity} & $A=I$, $B$ ngẫu nhiên & $C$ phải bằng $B$; kiểm tra chỉ số hàng/cột \\
+T4 & \texttt{max*max} & $A=B=127$ & Giá trị dương lớn nhất \\
+T5 & \texttt{min*min} & $A=B=-128$ & Tích dương lớn nhất $2^{14}$ \\
+T6 & \texttt{min*max} & $A=-128$, $B=127$ & Tích âm, mở rộng dấu \\
+T7 & \texttt{triangular} & $A$ tam giác trên, $B$ tam giác dưới & Nhiều số 0 xen kẽ \\
+T8 & \texttt{start\_busy} & Giữ \sig{start} 2 chu kỳ, phát thêm \sig{start} giữa lúc tính & \sig{start} khi bận bị bỏ qua; \sig{done} đúng 1 lần; độ trễ không đổi \\
+T9 & \texttt{reset\_midway} & Kéo \sig{rst\_n}=0 giữa pha FEED & DUT về IDLE, \sig{acc} về 0 ngay \\
+T10 & \texttt{after\_reset} & Chạy lại bình thường sau T9 & Hoạt động đúng sau reset \\
+T11 & \texttt{random\_0..49} & 50 cặp ngẫu nhiên, chạy liên tiếp không reset & Phủ rộng; kiểm tra \sig{clear} giữa các lần \\
+T12 & \texttt{done\_width} & Theo dõi suốt quá trình & \sig{done} rộng đúng 1 chu kỳ \\
+\midrule
+\multicolumn{4}{@{}p{\textwidth}@{}}{\RaggedRight\textit{Với mọi kịch bản có tính toán: so sánh $N^2$ phần tử và in \sig{perf\_cycles} để đối chiếu với $3N$ (riêng T8 kiểm tra tự động).}} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Hồi quy.} Kịch bản hệ thống được chạy với $N\in\{1,2,3,4,8,16\}$ trên Verilator và $N\in\{4,5\}$ trên Icarus; kiểm thử đơn vị và tích hợp chạy với $N\in\{4,7\}$. Tập $N$ được chọn để gồm trường hợp suy biến ($N=1$: không có thanh ghi skew, không có pha DRAIN), $N$ lẻ, $N$ không phải lũy thừa của 2 (chỉ số không dùng hết các giá trị của \sig{IW} bit) và $N$ lớn.
+
+\paragraph{Tiêu chí đạt.} 100\% kịch bản PASS ở mọi $N$, không có phần tử sai, độ trễ đo được bằng đúng $3N$, và không có lỗi lint nghiêm trọng từ Verilator.
+
+\section{Kết quả kiểm thử}\label{sec:results}
+
+\subsection{Kiểm thử đơn vị và tích hợp}
+
+\begin{table}[H]
+\centering
+\caption{Kết quả kiểm thử đơn vị và tích hợp (Verilator)}\label{tab:unitres}
+\begin{tabular}{@{}llrrc@{}}
+\toprule
+\textbf{Testbench} & \textbf{Cấu hình} & \textbf{Số lần kiểm tra} & \textbf{Lỗi} & \textbf{Kết quả} \\
+\midrule
+\sig{tb\_pe} & DW=8, ACC\_W=32 & 2\,195 & 0 & \textcolor{okgreen}{\textbf{PASS}} \\
+\sig{tb\_skew\_buffer} & $N=4$ & 2\,000 & 0 & \textcolor{okgreen}{\textbf{PASS}} \\
+\sig{tb\_skew\_buffer} & $N=7$ & 3\,500 & 0 & \textcolor{okgreen}{\textbf{PASS}} \\
+\sig{tb\_systolic\_array} & $N=4$ & 20 phép nhân & 0 & \textcolor{okgreen}{\textbf{PASS}} \\
+\sig{tb\_systolic\_array} & $N=7$ & 20 phép nhân & 0 & \textcolor{okgreen}{\textbf{PASS}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Kết quả ở \cref{tab:unitres}. \Cref{fig:scr_unit} là màn hình terminal khi chạy các testbench đơn vị và tích hợp với $N=4$ và $N=7$. Mỗi testbench in ra số lần kiểm tra, số lỗi và dòng \texttt{ALL TESTS PASSED}.
+
+\begin{figure}[htbp]
+\centering
+\caption{Chạy kiểm thử đơn vị và tích hợp: \texttt{make -s unit N=4} và \texttt{make -s unit N=7}}\label{fig:scr_unit}
+\includegraphics[width=0.85\textwidth]{figures/screens/unit_tests.png}
+\end{figure}
+
+\subsection{Kiểm thử hệ thống và hồi quy}
+
+\Cref{tab:regress} tổng hợp kết quả chạy hồi quy trên hai trình mô phỏng.
+
+\begin{table}[H]
+\centering
+\caption{Kết quả hồi quy cấp hệ thống}\label{tab:regress}
+\begin{tabular}{@{}lrrrrrc@{}}
+\toprule
+\textbf{Trình mô phỏng} & $N$ & \textbf{Số kịch bản} & \textbf{PASS} & \textbf{Phần tử sai} & \textbf{Độ trễ đo} & \textbf{$=3N$?} \\
+\midrule
+\multirow{6}{*}{Verilator 5.020}
+ & 1  & 61 & 61 & 0 & 3  & \checkmark \\
+ & 2  & 61 & 61 & 0 & 6  & \checkmark \\
+ & 3  & 61 & 61 & 0 & 9  & \checkmark \\
+ & 4  & 61 & 61 & 0 & 12 & \checkmark \\
+ & 8  & 61 & 61 & 0 & 24 & \checkmark \\
+ & 16 & 61 & 61 & 0 & 48 & \checkmark \\
+\midrule
+\multirow{2}{*}{Icarus Verilog 12.0}
+ & 4  & 61 & 61 & 0 & 12 & \checkmark \\
+ & 5  & 61 & 61 & 0 & 15 & \checkmark \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Cref{fig:scr_sys} là kết quả một lần chạy testbench hệ thống với $N=4$: phần đầu file kết quả (các kịch bản có hướng, biên, giao thức và mấy kịch bản ngẫu nhiên đầu tiên) và phần tổng kết cuối file. \Cref{fig:scr_reg} là màn hình chạy hồi quy trên Verilator và lần chạy Icarus với $N=5$, mỗi $N$ chỉ lọc ra hai dòng tổng kết.
+
+\begin{figure}[htbp]
+\centering
+\caption{Chạy testbench hệ thống với $N=4$: 61/61 kịch bản đạt, độ trễ 12 chu kỳ}\label{fig:scr_sys}
+\includegraphics[width=0.72\textwidth]{figures/screens/system_n4.png}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\caption{Hồi quy với $N = 1, 2, 3, 4, 8, 16$ trên Verilator và $N=5$ trên Icarus Verilog}\label{fig:scr_reg}
+\includegraphics[width=0.85\textwidth]{figures/screens/regression.png}
+\end{figure}
+
+Tổng cộng có 488 lần chạy kịch bản hệ thống (366 trên Verilator, 122 trên Icarus); riêng trên Verilator đã có hơn \num{20000} phép so sánh phần tử, tất cả đều đúng. Kết quả kịch bản \texttt{directed} với $N=4$ khớp với tính tay:
+\[
+A=\begin{pmatrix}1&2&3&4\\2&3&4&5\\3&4&5&6\\4&5&6&7\end{pmatrix},\;
+B=\begin{pmatrix}0&-1&-2&-3\\1&0&-1&-2\\2&1&0&-1\\3&2&1&0\end{pmatrix}
+\;\Rightarrow\;
+C=\begin{pmatrix}20&10&0&-10\\26&12&-2&-16\\32&14&-4&-22\\38&16&-6&-28\end{pmatrix}.
+\]
+Ví dụ $C_{00} = 1\cdot0 + 2\cdot1 + 3\cdot2 + 4\cdot3 = 20$ và $C_{33} = 4\cdot(-3)+5\cdot(-2)+6\cdot(-1)+7\cdot0 = -28$.
+
+\subsection{Phân tích giản đồ sóng}
+
+\Cref{fig:wave} là giản đồ sóng của kịch bản \texttt{directed} với $N=4$, vẽ từ file VCD do Icarus Verilog xuất ra. Từ hình có thể thấy ba điều:
+\begin{itemize}
+  \item FSM đi qua đúng chuỗi IDLE $\to$ CLEAR (1 chu kỳ) $\to$ FEED (4) $\to$ DRAIN (6) $\to$ DONE (1); \sig{done} lên 1 ở chu kỳ có nhãn 11 trên trục, tức chu kỳ thứ $12=3N$ nếu đếm cả chu kỳ CLEAR (nhãn 0).
+  \item Đầu ra bộ skew có dạng ``bậc thang'': lane $l$ của A và B bắt đầu trễ $l$ chu kỳ so với lane 0, đúng như \cref{fig:skew}. Ví dụ \sig{a\_skew[0]} mang $1,2,3,4$ (hàng 0 của $A$) ở chu kỳ 1--4, còn \sig{a\_skew[3]} mang $4,5,6,7$ (hàng 3) ở chu kỳ 4--7.
+  \item Bộ tích lũy của PE$(0,0)$ thay đổi $0\to2\to8\to20$ ngay sau khi nhận dữ liệu; PE$(3,3)$ nhận dữ liệu muộn nhất (chu kỳ 7, kết quả tích lũy hiện ra từ chu kỳ 8) và đạt giá trị $-28$ ở chu kỳ 10. Phép MAC cuối cùng ($7\cdot0$, không làm đổi kết quả) rơi đúng vào chu kỳ 10, tức chu kỳ cuối của DRAIN, nên độ dài pha DRAIN $2N-2$ là vừa đủ.
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\caption{Giản đồ sóng một phép nhân $4\times4$ (kịch bản \texttt{directed}). Ô trống: dữ liệu không hợp lệ (valid = 0)}\label{fig:wave}
+\includegraphics[width=\textwidth]{figures/waveform_n4.pdf}
+\end{figure}
+
+\Cref{fig:wave} được vẽ lại bằng script Python cho dễ đọc. Để đối chiếu, \cref{fig:scr_gtkwave} là chính file VCD đó mở bằng GTKWave. Tín hiệu \sig{a\_skew}, \sig{b\_skew} hiện dạng hex, gồm 4 lane ghép lại (lane 0 là byte thấp nhất); trạng thái FSM được đổi sang tên nhờ một file chuyển đổi. Vạch dọc tại 495\,ns đánh dấu lúc \sig{done} lên 1, và ngay chu kỳ sau \sig{perf\_cycles} chuyển thành 12.
+
+\begin{figure}[htbp]
+\centering
+\caption{Cùng phép nhân $4\times4$ mở bằng GTKWave (file \texttt{wave.vcd} do Icarus Verilog xuất ra)}\label{fig:scr_gtkwave}
+\includegraphics[width=\textwidth]{figures/screens/gtkwave_n4.png}
+\end{figure}
+
+\section{Đánh giá độ nhạy của testbench bằng đột biến}\label{sec:mutation}
+
+Testbench báo PASS chưa chắc đã tốt: biết đâu nó không đủ nhạy để bắt lỗi. Để kiểm tra chính testbench, nhóm dùng kỹ thuật \emph{kiểm thử đột biến} (mutation testing). Cách làm là cố ý cấy một lỗi vào RTL, mỗi lần một lỗi, rồi chạy lại testbench xem nó có báo FAIL hay không. Script \texttt{mutation\_test.sh} làm việc này tự động bằng Icarus Verilog, với $N=4$. Kết quả ở \cref{tab:mutation}; dấu ``--'' nghĩa là lỗi được cấy nằm ngoài \sig{pe} nên \sig{tb\_pe} không liên quan (script vẫn chạy và in PASS).
+
+\begin{table}[H]
+\centering
+\caption{Kết quả kiểm thử đột biến ($N=4$). FAIL nghĩa là testbench \emph{phát hiện} được lỗi}\label{tab:mutation}
+\small
+\begin{tabularx}{\textwidth}{@{}llXcc@{}}
+\toprule
+\textbf{ID} & \textbf{File} & \textbf{Lỗi được cấy} & \textbf{tb hệ thống} & \textbf{tb\_pe} \\
+\midrule
+M0 & -- & Bản gốc, không đột biến (đối chứng) & PASS & PASS \\
+M1 & \sig{matmul\_accel} & Pha DRAIN ngắn đi 1 chu kỳ ($2N-3$) & \textcolor{okgreen}{\textbf{FAIL}} & -- \\
+M2 & \sig{pe} & Nhân không dấu thay vì có dấu & \textcolor{okgreen}{\textbf{FAIL}} & \textcolor{okgreen}{\textbf{FAIL}} \\
+M3 & \sig{skew\_buffer} & Mọi lane chỉ trễ 1 chu kỳ & \textcolor{okgreen}{\textbf{FAIL}} & -- \\
+M4 & \sig{pe} & Bỏ tín hiệu \sig{clear} & \textcolor{okgreen}{\textbf{FAIL}} & \textcolor{okgreen}{\textbf{FAIL}} \\
+M5 & \sig{matmul\_accel} & Đọc nhầm $B$ chuyển vị (tính $A\times B^{T}$) & \textcolor{okgreen}{\textbf{FAIL}} & -- \\
+M6 & \sig{pe} & Bỏ điều kiện valid khi MAC & \textcolor{hustred}{\textbf{PASS}} & \textcolor{okgreen}{\textbf{FAIL}} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\caption{Chạy script kiểm thử đột biến. Cột \texttt{tb\_top} là testbench hệ thống; FAIL nghĩa là testbench bắt được lỗi}\label{fig:scr_mut}
+\includegraphics[width=0.85\textwidth]{figures/screens/mutation.png}
+\end{figure}
+
+\Cref{fig:scr_mut} là màn hình khi chạy script. Testbench hệ thống bắt được 5 trên 6 đột biến. Riêng M6 lọt qua vì trong thiết kế hiện tại, dữ liệu ngoài pha FEED luôn bằng 0, cộng thêm mấy số 0 thì kết quả không đổi. Nhưng lúc đó PE không còn đúng khi đứng riêng: nếu sau này khối điều khiển được sửa, chẳng hạn không đưa 0 vào lúc nghỉ hoặc cho các phép nhân gối đầu nhau, lỗi sẽ lộ ra. Testbench đơn vị \sig{tb\_pe} bắt được M6 vì nó cố tình đưa dữ liệu khác 0 kèm valid $=0$. Gộp cả hai cấp lại thì bắt được đủ 6 trên 6. Nói cách khác, nếu chỉ test ở mức hệ thống thì nhóm đã không phát hiện ra M6.
+
+\section{Các vấn đề gặp phải và cách giải quyết}
+
+Trong lúc làm, nhóm gặp một số trục trặc. Phần lớn đến từ giới hạn của công cụ và từ chính testbench, không phải từ thiết kế.
+
+\begin{enumerate}
+  \item Icarus Verilog không chấp nhận chỉ số là biến trên mảng packed nhiều chiều, ví dụ \sig{c\_all[rd\_row][rd\_col]}. Nhóm viết lại bộ chọn kết quả: ``trải phẳng'' các kết quả vào một mảng một chiều trong khối \sig{generate}, rồi chọn theo địa chỉ \sig{rd\_row*N + rd\_col}. Cách viết mới chạy được trên mọi công cụ nhóm dùng.
+  \item Yosys 0.33 chưa đọc được cổng là mảng packed nhiều chiều. Nhóm dùng sv2v chuyển mã sang Verilog-2005 trước khi tổng hợp, còn mã SystemVerilog gốc giữ nguyên.
+  \item Kịch bản \texttt{start\_busy} ban đầu chạy sai với $N=1$. Phép nhân $1\times1$ chỉ mất 3 chu kỳ, xong trước khi testbench kịp phát xung \sig{start} thứ hai, nên testbench bỏ lỡ \sig{done}. Đây là lỗi của testbench chứ không phải của DUT. Nhóm sửa bằng cách giữ \sig{start} ở mức cao 2 chu kỳ (chu kỳ thứ hai chắc chắn rơi vào lúc DUT đang bận, với mọi $N$) và đếm \sig{done} bằng một tiến trình chạy song song.
+  \item Testbench từng đọc \sig{perf\_cycles} sớm một chu kỳ. Thanh ghi này được chốt ở cạnh lên \emph{cuối} trạng thái DONE, nên testbench phải chờ thêm một cạnh lên sau khi thấy \sig{done}=1.
+\end{enumerate}

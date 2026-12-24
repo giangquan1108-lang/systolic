@@ -1,0 +1,86 @@
+\chapter{Giới thiệu đề tài}\label{ch:overview}
+
+Đề tài của nhóm là ``Thiết kế và mô phỏng bộ gia tốc phần cứng dựa trên kiến trúc Systolic Array cho phép nhân ma trận bằng SystemVerilog''. Sản phẩm là một khối phần cứng ở mức RTL, nhận hai ma trận vuông số nguyên 8 bit và trả về ma trận tích 32 bit, kèm bộ testbench để kiểm chứng. Chương này giới thiệu bài toán nhân ma trận, giải thích vì sao bộ xử lý đa dụng xử lý nó chưa hiệu quả, sau đó nêu ý tưởng mảng systolic cùng mục tiêu và phạm vi của đề tài.
+
+\section{Bài toán nhân ma trận}
+
+Cho hai ma trận $A\in\mathbb{Z}^{N\times N}$ và $B\in\mathbb{Z}^{N\times N}$, phép nhân ma trận cho kết quả $C = A\times B$ với
+\begin{equation}\label{eq:gemm}
+  C_{ij} \;=\; \sum_{k=0}^{N-1} A_{ik}\,B_{kj}, \qquad 0\le i,j < N .
+\end{equation}
+Mỗi phần tử $C_{ij}$ là tích vô hướng của hàng $i$ của $A$ với cột $j$ của $B$, cần $N$ phép nhân rồi cộng dồn (gọi tắt là MAC, \emph{multiply-accumulate}). Toàn bộ ma trận $C$ có $N^2$ phần tử nên tổng khối lượng tính toán là
+\begin{equation}\label{eq:nmac}
+  \#\text{MAC} = N^3 .
+\end{equation}
+
+Phép nhân ma trận (thường gọi là GEMM) xuất hiện ở rất nhiều nơi: lớp kết nối đầy đủ và lớp tích chập trong mạng nơ-ron (lớp tích chập có thể đưa về GEMM bằng kỹ thuật \emph{im2col}), cơ chế attention trong Transformer, các bộ lọc số trong xử lý ảnh. Khi chạy suy luận mạng nơ-ron, GEMM thường chiếm phần lớn thời gian tính~\cite{sze2017},~\cite{jouppi2017}.
+
+\section{Hạn chế của bộ xử lý đa dụng}
+
+Trên một CPU vô hướng thực thi tuần tự, \cref{eq:gemm} được hiện thực bằng ba vòng lặp lồng nhau (\cref{alg:naive})~\cite{patterson}. Kể cả khi giả sử lý tưởng là mỗi chu kỳ xong một phép MAC, thời gian tính vẫn là $N^3$ chu kỳ. Chưa kể mỗi phép MAC lại phải lấy hai toán hạng từ bộ nhớ, nên tốc độ truy cập bộ nhớ thường mới là thứ kìm hãm hiệu năng (hiện tượng \emph{nút thắt von Neumann}).
+
+\begin{algorithm}[H]
+\caption{Nhân ma trận tuần tự trên CPU}\label{alg:naive}
+\KwIn{Ma trận $A$, $B$ kích thước $N\times N$}
+\KwOut{Ma trận $C = A\times B$}
+\For{$i \leftarrow 0$ \KwTo $N-1$}{
+  \For{$j \leftarrow 0$ \KwTo $N-1$}{
+    $acc \leftarrow 0$\;
+    \For{$k \leftarrow 0$ \KwTo $N-1$}{
+      $acc \leftarrow acc + A[i][k]\cdot B[k][j]$ \tcp*{1 phép MAC}
+    }
+    $C[i][j] \leftarrow acc$\;
+  }
+}
+\end{algorithm}
+
+Tuy vậy, nhìn kỹ \cref{eq:gemm} sẽ thấy hai điều có thể tận dụng. Thứ nhất, $N^2$ phần tử $C_{ij}$ hoàn toàn độc lập với nhau, nên về nguyên tắc có thể tính cùng lúc. Thứ hai, mỗi phần tử $A_{ik}$ được dùng lại $N$ lần (cho $N$ cột của $B$) và mỗi $B_{kj}$ cũng được dùng lại $N$ lần (cho $N$ hàng của $A$); nếu giữ được chúng trên chip thì không phải đọc lại từ bộ nhớ. Một mạch chuyên dụng tốt cần khai thác được cả \emph{tính song song} lẫn \emph{tính tái sử dụng dữ liệu} này.
+
+\section{Kiến trúc mảng systolic và ứng dụng}
+
+Mảng systolic là một lưới đều đặn các phần tử xử lý (PE) giống hệt nhau, mỗi PE chỉ kết nối với các PE lân cận. Dữ liệu được ``bơm'' qua mảng theo nhịp đồng hồ, giống như tim bơm máu đi khắp cơ thể (chữ \emph{systole} nghĩa là tâm thu), và mỗi PE làm một phép tính trên dữ liệu đi qua nó~\cite{kung1978},~\cite{kung1982}. Mỗi giá trị lấy từ bộ nhớ được dùng lại ở nhiều PE trên đường nó đi qua, nhờ vậy số lần truy cập bộ nhớ cho mỗi phép tính giảm đi rất nhiều.
+
+Kiến trúc này hiện được dùng rộng rãi trong các bộ gia tốc học sâu. TPU thế hệ đầu của Google dùng một mảng systolic $256\times256$ phần tử MAC 8 bit, đạt đỉnh 92~TOPS~\cite{jouppi2017}. Gemmini của Đại học California, Berkeley là một bộ sinh mảng systolic mã nguồn mở, gắn được với lõi RISC-V~\cite{genc2021}. Các khối \emph{Tensor Core} trong GPU hay NPU trên điện thoại cũng dùng cấu trúc mảng MAC tương tự.
+
+\section{Mục tiêu, yêu cầu và phạm vi đề tài}
+
+\subsection{Mục tiêu và yêu cầu}
+\begin{enumerate}
+  \item Thiết kế ở mức RTL bằng SystemVerilog một bộ gia tốc nhân ma trận $C=A\times B$ dựa trên mảng systolic, có thể tổng hợp được.
+  \item Tham số hóa thiết kế theo kích thước mảng $N$, độ rộng dữ liệu $DW$ và độ rộng bộ tích lũy $ACC\_W$.
+  \item Xây dựng môi trường kiểm thử tự động ở nhiều cấp, so sánh kết quả với một mô hình chuẩn viết bằng phần mềm.
+  \item Phân tích độ trễ lý thuyết, đối chiếu với mô phỏng; ước lượng tài nguyên phần cứng khi tổng hợp.
+\end{enumerate}
+
+\subsection{Phạm vi}
+\begin{itemize}
+  \item Ma trận vuông $N\times N$; $N$ là tham số lúc tổng hợp (đã kiểm thử $N=1,2,3,4,5,7,8,16$).
+  \item Đầu vào số nguyên có dấu 8 bit (INT8), kết quả số nguyên có dấu 32 bit (INT32). Đây là định dạng hay dùng khi suy luận mạng nơ-ron đã lượng tử hóa.
+  \item Kiểu luồng dữ liệu Output-Stationary.
+  \item Thiết kế dừng ở mức mô phỏng và tổng hợp logic; chưa nạp lên bo mạch FPGA thực tế. Việc nhân ma trận lớn hơn $N$ (chia khối, hay \emph{tiling}) được để lại ở phần hướng phát triển.
+\end{itemize}
+
+\section{Công cụ sử dụng}
+
+Các công cụ nhóm dùng được liệt kê ở \cref{tab:tools}.
+
+\begin{table}[H]
+\centering
+\caption{Công cụ phát triển}\label{tab:tools}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Công cụ} & \textbf{Vai trò} \\
+\midrule
+SystemVerilog (IEEE 1800-2017) & Ngôn ngữ mô tả phần cứng và viết testbench~\cite{ieee1800} \\
+Verilator 5.020 & Trình mô phỏng chính (biên dịch sang C++), kèm kiểm tra lint \texttt{-Wall}~\cite{verilator} \\
+Icarus Verilog 12.0 & Trình mô phỏng thứ hai để kiểm tra chéo; xuất file dạng sóng VCD~\cite{icarus} \\
+sv2v 0.0.12 & Chuyển SystemVerilog sang Verilog-2005 cho công cụ tổng hợp~\cite{sv2v} \\
+Yosys 0.33 & Tổng hợp logic: thư viện cổng chung và FPGA Xilinx 7-series~\cite{yosys} \\
+Python 3 + Matplotlib & Vẽ giản đồ sóng từ file VCD, xử lý số liệu \\
+GNU Make & Tự động hóa biên dịch, mô phỏng, hồi quy, tổng hợp \\
+\LaTeX{} (XeLaTeX) & Soạn thảo báo cáo \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Nhóm chỉ dùng phần SystemVerilog chuẩn và tổng hợp được, không dùng tính năng riêng của công cụ nào, nên về nguyên tắc mã nguồn cũng chạy được trên ModelSim/QuestaSim hay Vivado Simulator. Tuy nhiên nhóm chưa thử trực tiếp trên các công cụ này.

@@ -1,0 +1,1090 @@
+% ============================================================================
+%  SLIDE THUYẾT TRÌNH BTL KIẾN TRÚC MÁY TÍNH
+%  Bộ gia tốc nhân ma trận dựa trên kiến trúc Systolic Array (SystemVerilog)
+% ----------------------------------------------------------------------------
+%  Theme : HUST Beamer Theme (thư mục ../../../HUST-Beamer-Theme-vanetta-fork)
+%  Biên dịch (trong thư mục docs/slides):
+%      lualatex slides  ->  biber slides  ->  lualatex slides  ->  lualatex slides
+%  (TeXstudio: Default Compiler = LuaLaTeX, Bibliography = Biber, nhấn F5)
+%  Có thể dùng XeLaTeX thay cho LuaLaTeX. Không dùng pdfLaTeX.
+% ============================================================================
+\documentclass[aspectratio=169,10pt]{beamer}
+
+% ---- Tìm theme HUST ở thư mục bên cạnh (không cần chép theme vào đây) ----
+\makeatletter
+\def\input@path{{../../../HUST-Beamer-Theme-vanetta-fork/}{../../../HUST-Beamer-Theme-vanetta-fork/assets/}}
+\makeatother
+
+\usetheme[
+  color=blue,
+  font=lato,
+  titlefont=avantgarde,
+  footerlogo=mark,
+  bar=thin,
+  titlepage=cover,
+  sectionpage=panel,
+  numbering=fraction,
+  progressbar=on,
+  dateaddress=on,
+  address={Hà Nội},
+  logolayout=2,
+  logo2image=fami-shield.png,
+  logo2vn={KHOA TOÁN - TIN},
+  logo2en={Faculty of Mathematics and Informatics},
+  logo2color=famiblue,
+  logo2layout=1,
+  headerlogo=fami-shield.png,
+  framebg=on,
+  footermeta=on
+]{HUST}
+
+% Ảnh của theme + hình vẽ/ảnh chụp của báo cáo
+\graphicspath{{../../../HUST-Beamer-Theme-vanetta-fork/assets/}{../report/figures/}{../report/figures/screens/}}
+
+% ---------------- Gói bổ sung ----------------
+\usepackage{booktabs,tabularx,multirow,array}
+\renewcommand{\tabularxcolumn}[1]{m{#1}}
+\usepackage{amsmath,amssymb}
+\usepackage{listings}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,shapes.geometric,backgrounds}
+
+\usepackage[backend=biber,style=numeric,sorting=none,maxcitenames=2,mincitenames=1]{biblatex}
+\addbibresource{slides.bib}
+
+% ---------------- Màu dùng trong hình (đồng bộ màu thương hiệu) ----------------
+\colorlet{navy}{hustnavy}
+\colorlet{lightblue}{hustnavy!10}
+\definecolor{okgreen}{HTML}{1E7B34}
+
+% ---------------- Lệnh tiện ích ----------------
+\newcommand{\sig}[1]{\texttt{#1}}
+\newcommand{\pass}{\textcolor{okgreen}{\textbf{PASS}}}
+\newcommand{\fail}{\textcolor{hustcrimson}{\textbf{FAIL}}}
+\newcommand{\figcap}[1]{\par\vspace{2pt}{\centering\scriptsize\color{hustmain}#1\par}}
+
+% ---------------- Mã nguồn SystemVerilog ----------------
+\lstdefinelanguage{SystemVerilog}{
+  morekeywords={module,endmodule,input,output,logic,wire,parameter,localparam,
+    assign,always_ff,always_comb,begin,end,if,else,case,endcase,default,for,
+    generate,endgenerate,genvar,posedge,negedge,or,signed,int},
+  sensitive=true, morecomment=[l]{//}, morecomment=[s]{/*}{*/}, morestring=[b]",
+}
+\lstdefinestyle{hustcode}{
+  language=SystemVerilog,
+  backgroundcolor=\color{hustmain!5!white},
+  basicstyle=\ttfamily\scriptsize,
+  keywordstyle=\bfseries\color{hustmain},
+  stringstyle=\color{hustorange},
+  commentstyle=\itshape\color{hustgray!80!black},
+  numbers=none, frame=single, framerule=0.5pt, rulecolor=\color{hustmain!30},
+  framesep=3pt, xleftmargin=3pt, xrightmargin=3pt,
+  breaklines=true, columns=fullflexible, keepspaces=true,
+  tabsize=2, showstringspaces=false
+}
+
+% ---------------- Thông tin chung ----------------
+\title[Bộ gia tốc nhân ma trận Systolic Array]{{\normalsize BÀI TẬP LỚN -- KIẾN TRÚC MÁY TÍNH}\\[5pt]{\bfseries Bộ gia tốc nhân ma trận dựa trên kiến trúc Systolic Array}}
+\subtitle{Thiết kế RTL, kiểm thử và đánh giá bằng SystemVerilog}
+\author[Nhóm 1]{Nhóm 1 \\ GVHD: [Họ và tên giảng viên]}
+\institute{Khoa Toán - Tin,\\Đại học Bách khoa Hà Nội}
+\date{\today}
+
+\begin{document}
+
+% ============================================================================
+\hustsetup{slogantext={}}
+\begin{frame}[plain,noframenumbering]
+  \titlepage
+\end{frame}
+
+% ----------------------------------------------------------------------------
+\begin{frame}[noprogressbar]{Nhóm thực hiện}{Mã lớp: [Mã lớp học] -- 5 thành viên, mỗi người đóng góp 20\%}
+  \small
+  \begin{tabularx}{\textwidth}{@{}c l l X@{}}
+    \toprule
+    \textbf{STT} & \textbf{Họ và tên} & \textbf{MSSV} & \textbf{Phụ trách chính} \\
+    \midrule
+    1 & [Thành viên 1] -- \emph{nhóm trưởng} & [MSSV] & Kiến trúc tổng thể, \sig{matmul\_accel} (bộ đệm, FSM, bộ đếm hiệu năng), tích hợp, Makefile \\
+    2 & [Thành viên 2] & [MSSV] & \sig{pe}, \sig{systolic\_array}; testbench \sig{tb\_pe}, \sig{tb\_systolic\_array} \\
+    3 & [Thành viên 3] & [MSSV] & \sig{skew\_buffer}, \sig{tb\_skew\_buffer}; testbench hệ thống, hồi quy \\
+    4 & [Thành viên 4] & [MSSV] & Tổng hợp Yosys; số liệu hiệu năng và tài nguyên \\
+    5 & [Thành viên 5] & [MSSV] & Kiểm thử đột biến, script tái hiện lỗi, vẽ giản đồ sóng; slide \\
+    \bottomrule
+  \end{tabularx}
+\end{frame}
+
+% ----------------------------------------------------------------------------
+\begin{husttocframe}[split=4]
+\end{husttocframe}
+
+% ============================================================================
+\section[Tổng quan]{Tổng quan đề tài}
+% ============================================================================
+
+\subsection{Bài toán nhân ma trận}
+\begin{frame}[fragile]{Bài toán nhân ma trận}{Khối tính toán chiếm phần lớn thời gian suy luận mạng nơ-ron}
+  \begin{columns}[T]
+    \begin{column}{0.53\textwidth}
+      Cho $A, B \in \mathbb{Z}^{N\times N}$, tính $C = A\times B$:
+      \[
+        C_{ij} = \sum_{k=0}^{N-1} A_{ik}\,B_{kj}, \qquad \#\text{MAC} = N^3 .
+      \]
+      \begin{itemize}\setlength{\itemsep}{3pt}
+        \item GEMM có mặt ở lớp kết nối đầy đủ, lớp tích chập (qua \emph{im2col}), attention trong Transformer.
+        \item Chiếm phần lớn thời gian khi suy luận mạng nơ-ron\cite{sze2017}.
+        \item CPU tuần tự: ba vòng lặp lồng nhau, tốt nhất $N^3$ chu kỳ; mỗi MAC lại đọc 2 toán hạng từ bộ nhớ (nút thắt von Neumann).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+\begin{lstlisting}[style=hustcode]
+for (i = 0; i < N; i++)
+  for (j = 0; j < N; j++) begin
+    acc = 0;
+    for (k = 0; k < N; k++)
+      acc += A[i][k] * B[k][j]; // 1 MAC
+    C[i][j] = acc;
+  end
+\end{lstlisting}
+      \vskip 4pt
+      \begin{alertblock}{Hai đặc điểm có thể khai thác}
+        \footnotesize
+        \textbf{Song song:} $N^2$ phần tử $C_{ij}$ độc lập nhau.\\
+        \textbf{Tái sử dụng:} mỗi $A_{ik}$, $B_{kj}$ được dùng lại $N$ lần.
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Kiến trúc mảng systolic}
+\begin{frame}{Kiến trúc mảng systolic}{Nhiều phần tử xử lý đơn giản thay cho một bộ tính thật mạnh}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \textbf{Ý tưởng}\cite{kung1979,kung1982}
+      \begin{itemize}\setlength{\itemsep}{3pt}
+        \item Lưới đều các PE giống hệt nhau, \textbf{chỉ nối với PE lân cận}.
+        \item Dữ liệu được ``bơm'' qua mảng theo nhịp đồng hồ (\emph{systole} = tâm thu).
+        \item Một giá trị nạp vào biên \textbf{một lần}, được dùng ở nhiều PE trên đường đi $\Rightarrow$ giảm băng thông bộ nhớ.
+        \item Dây ngắn, đường tới hạn gói trong một PE $\Rightarrow$ tần số gần như không giảm khi tăng $N$.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \textbf{Ứng dụng thực tế}
+      \begin{itemize}\setlength{\itemsep}{3pt}
+        \item \textbf{Google TPU v1}: mảng $256\times256$ MAC 8 bit, đỉnh 92~TOPS\cite{jouppi2017}.
+        \item \textbf{Gemmini} (UC Berkeley): bộ sinh mảng systolic mã nguồn mở, gắn với lõi RISC-V\cite{genc2021}.
+        \item Tensor Core trên GPU, NPU trên điện thoại.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Mục tiêu, phạm vi và công cụ}
+\begin{frame}{Mục tiêu, phạm vi và công cụ}
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \begin{block}{Mục tiêu}
+        \footnotesize
+        \begin{enumerate}\setlength{\itemsep}{1pt}
+          \item Thiết kế RTL tổng hợp được cho $C = A\times B$ trên mảng systolic.
+          \item Tham số hóa theo $N$, $DW$, $ACC\_W$.
+          \item Kiểm thử tự động nhiều cấp, so với mô hình chuẩn.
+          \item Phân tích độ trễ, đối chiếu mô phỏng; ước lượng tài nguyên.
+        \end{enumerate}
+      \end{block}
+      \begin{exampleblock}{Phạm vi}
+        \footnotesize
+        Ma trận vuông $N\times N$ ($N$ = 1, 2, 3, 4, 5, 7, 8, 16); vào INT8, ra INT32; kiểu \textbf{Output-Stationary}; dừng ở mô phỏng và tổng hợp logic (chưa nạp FPGA thật, chưa chia khối).
+      \end{exampleblock}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \footnotesize
+      \begin{tabularx}{\linewidth}{@{}l X@{}}
+        \toprule
+        \textbf{Công cụ} & \textbf{Vai trò} \\
+        \midrule
+        SystemVerilog 2017 & Mô tả phần cứng, testbench\cite{ieee1800} \\
+        Verilator 5.020 & Mô phỏng chính, lint \sig{-Wall} \\
+        Icarus Verilog 12.0 & Mô phỏng thứ hai, xuất VCD \\
+        sv2v 0.0.12 & SystemVerilog $\to$ Verilog-2005 \\
+        Yosys 0.33 & Tổng hợp cho Xilinx 7-series \\
+        Python + Matplotlib & Vẽ giản đồ sóng, số liệu \\
+        GNU Make & Tự động hóa mô phỏng, hồi quy \\
+        \bottomrule
+      \end{tabularx}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+\section[Cơ sở lý thuyết]{Cơ sở lý thuyết}
+% ============================================================================
+
+\subsection{Các kiểu luồng dữ liệu}
+\begin{frame}{Ánh xạ phép nhân ma trận lên mảng 2D}{Chiếu không gian lặp $(i,j,k)$ xuống lưới PE, chiều còn lại thành thời gian}
+  \small
+  $A_{ik}$ không phụ thuộc $j$, \; $B_{kj}$ không phụ thuộc $i$, \; $C_{ij}$ không phụ thuộc $k$
+  $\Rightarrow$ giữ cố định một toán hạng trong PE, hai toán hạng còn lại di chuyển.
+  \vskip 6pt
+  \centering
+  \resizebox{0.92\textwidth}{!}{%
+  \begin{tikzpicture}[
+    pe/.style={draw=navy,fill=lightblue,minimum size=0.62cm,inner sep=0pt,font=\scriptsize},
+    ar/.style={-{Stealth[length=1.6mm]},thick}]
+    \foreach \ox/\title/\st/\h/\v in {
+        0/{(a) Output-Stationary}/{$C_{ij}$}/{$A$}/{$B$},
+        5.0/{(b) Weight-Stationary}/{$B_{kj}$}/{$A$}/{$C$ (tổng riêng)},
+        10.0/{(c) Input-Stationary}/{$A_{ik}$}/{$B$}/{$C$ (tổng riêng)}} {
+      \begin{scope}[xshift=\ox cm]
+        \foreach \r in {0,1,2} \foreach \c in {0,1,2}
+          \node[pe] (p\r\c) at (\c*0.85,-\r*0.85) {\st};
+        \foreach \r in {0,1,2} {
+          \draw[ar,hustred] ($(p\r0.west)+(-0.45,0)$) -- (p\r0.west);
+          \foreach \c/\cn in {0/1,1/2} \draw[ar,hustred] (p\r\c.east) -- (p\r\cn.west);
+        }
+        \foreach \c in {0,1,2} {
+          \draw[ar,okgreen] ($(p0\c.north)+(0,0.45)$) -- (p0\c.north);
+          \foreach \r/\rn in {0/1,1/2} \draw[ar,okgreen] (p\r\c.south) -- (p\rn\c.north);
+        }
+        \node[font=\scriptsize,hustred,anchor=east] at ($(p10.west)+(-0.5,0)$) {\h};
+        \node[font=\scriptsize,okgreen,anchor=south] at ($(p01.north)+(0,0.45)$) {\v};
+        \node[font=\small\bfseries,anchor=north] at ($(p21.south)+(0,-0.25)$) {\title};
+      \end{scope}
+    }
+  \end{tikzpicture}}
+  \figcap{Ký hiệu trong ô là dữ liệu được giữ cố định trong PE}
+  \vskip 4pt
+  \raggedright
+  Chiếu theo $k$: PE$(i,j)$ làm mọi phép MAC có cùng $(i,j)$ $\Rightarrow$ $C_{ij}$ đứng yên: \textbf{Output-Stationary}.
+\end{frame}
+
+\begin{frame}{So sánh và lựa chọn luồng dữ liệu}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}l *{3}{>{\raggedright\arraybackslash}X}@{}}
+    \toprule
+    & \textbf{Output-Stationary} & \textbf{Weight-Stationary} & \textbf{Input-Stationary} \\
+    \midrule
+    Giữ cố định & Tổng tích lũy $C_{ij}$ & Trọng số $B_{kj}$ & Đầu vào $A_{ik}$ \\
+    Di chuyển & $A$ ngang, $B$ dọc & $A$ ngang, tổng riêng dọc & $B$ ngang, tổng riêng dọc \\
+    Ưu điểm & Đơn giản; dây giữa PE chỉ $DW$ bit; không nạp trước trọng số & Tái sử dụng trọng số tối đa, hợp suy luận CNN & Tái sử dụng đầu vào tối đa \\
+    Nhược điểm & Cần cơ chế đọc kết quả & Nạp trước trọng số; dây dọc $ACC\_W$ bit & Như WS \\
+    Ví dụ & ShiDianNao, thiết kế học thuật & Google TPU\cite{jouppi2017} & Ít phổ biến \\
+    \bottomrule
+  \end{tabularx}
+  \vskip 8pt
+  \begin{block}{Nhóm chọn Output-Stationary vì}
+    \footnotesize
+    \textbf{(1)} Cả $A$ lẫn $B$ đổi sau mỗi lần tính, lợi thế ``giữ trọng số'' của WS không còn ý nghĩa.
+    \textbf{(2)} Dữ liệu giữa các PE chỉ rộng 8 bit thay vì tổng riêng 32 bit: ít dây, ít thanh ghi.
+    \textbf{(3)} Mỗi PE tự giữ $C_{ij}$: nhìn PE$(i,j)$ là biết kết quả đúng hay sai, dễ gỡ lỗi.
+  \end{block}
+\end{frame}
+
+\subsection{Lập lịch và kỹ thuật lệch pha}
+\begin{frame}{Lập lịch thời gian và kỹ thuật lệch pha (skew)}{$A_{ik}$ và $B_{kj}$ phải gặp nhau tại PE$(i,j)$ trong cùng một chu kỳ}
+  \begin{columns}[c]
+    \begin{column}{0.47\textwidth}
+      \small
+      $A_{ik}$ mất $j$ chu kỳ để tới cột $j$, $B_{kj}$ mất $i$ chu kỳ để tới hàng $i$:
+      \[ t_A(i,k) + j = t_B(k,j) + i \]
+      Chọn $t_A = k + i$, \; $t_B = k + j$:
+      \[ \boxed{\,t(i,j,k) = k + i + j\,} \]
+      \begin{itemize}\setlength{\itemsep}{2pt}
+        \item Hàng $i$ của $A$ vào trễ $i$ chu kỳ, cột $j$ của $B$ trễ $j$ chu kỳ: dữ liệu có dạng hình bình hành.
+        \item MAC cuối tại PE$(N{-}1,N{-}1)$, chu kỳ $3N-3$ $\Rightarrow$ mảng cần $3N-2$ chu kỳ.
+        \item Mỗi PE bận đúng $N$ chu kỳ: ``mặt sóng'' lan theo đường chéo.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \centering
+      \resizebox{!}{0.66\textheight}{%
+      \begin{tikzpicture}[
+        pe/.style={draw=navy,fill=lightblue,minimum size=0.8cm,inner sep=0pt,font=\scriptsize},
+        dat/.style={font=\scriptsize,inner sep=1pt},
+        ar/.style={-{Stealth[length=1.5mm]},thick}]
+        \def\s{1.05}
+        \foreach \r in {0,...,3} \foreach \c in {0,...,3}
+          \node[pe] (p\r\c) at (\c*\s,-\r*\s) {PE\textsubscript{\r\c}};
+        \foreach \r in {0,...,3} {
+          \foreach \k in {0,...,3} {
+            \pgfmathtruncatemacro{\pos}{\k+\r}
+            \node[dat,hustred] at (-0.95-\pos*0.62,-\r*\s) {$a_{\r\k}$};
+          }
+          \draw[ar,hustred] (-0.75,-\r*\s) -- (p\r0.west);
+        }
+        \foreach \c in {0,...,3} {
+          \foreach \k in {0,...,3} {
+            \pgfmathtruncatemacro{\pos}{\k+\c}
+            \node[dat,okgreen] at (\c*\s,0.95+\pos*0.5) {$b_{\k\c}$};
+          }
+          \draw[ar,okgreen] (\c*\s,0.75) -- (p0\c.north);
+        }
+        \foreach \r in {0,...,3} \foreach \c/\cn in {0/1,1/2,2/3}
+          \draw[ar,hustred!70] (p\r\c.east) -- (p\r\cn.west);
+        \foreach \c in {0,...,3} \foreach \r/\rn in {0/1,1/2,2/3}
+          \draw[ar,okgreen!70] (p\r\c.south) -- (p\rn\c.north);
+      \end{tikzpicture}}
+      \figcap{Dữ liệu vào mảng $4\times4$ sau khi skew}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Biểu diễn số và chỉ số đánh giá}
+\begin{frame}{Biểu diễn số và các chỉ số đánh giá}
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \begin{block}{Độ rộng bộ tích lũy}
+        \small
+        Đầu vào INT8 bù hai: $a,b\in[-128,127]$.\\
+        Tích lớn nhất $(-128)^2 = 2^{14}$ cần 16 bit có dấu.
+        \[ ACC\_W_{\min} = 2\cdot DW + \lceil\log_2 N\rceil \]
+        $N=16$ chỉ cần 20 bit. Nhóm chọn $ACC\_W = 32$: không tràn tới $N=2^{16}$, khớp kiểu INT32.
+      \end{block}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \begin{block}{Chỉ số hiệu năng}
+        \small
+        \begin{itemize}\setlength{\itemsep}{3pt}
+          \item \textbf{Độ trễ} $L$: số chu kỳ cho một phép nhân.
+          \item \textbf{Thông lượng}: $\mathrm{TP} = N^3/L$ MAC/chu kỳ.
+          \item \textbf{Hiệu suất PE}: $U = \mathrm{TP}/N^2$.
+          \item \textbf{Tăng tốc} so với CPU tuần tự lý tưởng (1 MAC/chu kỳ): $S = N^3/L$.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+\section[Thiết kế]{Thiết kế phần cứng}
+% ============================================================================
+
+\subsection{Kiến trúc tổng thể}
+\begin{frame}{Kiến trúc tổng thể \sig{matmul\_accel}}{Bộ đệm A/B, FSM điều khiển, hai bộ skew, mảng $N\times N$ PE và bộ chọn kết quả}
+  \centering
+  \resizebox{!}{0.74\textheight}{%
+  \begin{tikzpicture}[
+    blk/.style={draw=navy,fill=lightblue,thick,rounded corners=2pt,align=center,font=\small,minimum height=1.0cm},
+    ctl/.style={draw=hustred,fill=hustred!8,thick,rounded corners=2pt,align=center,font=\small},
+    ar/.style={-{Stealth[length=2mm]},thick},
+    bus/.style={-{Stealth[length=2mm]},line width=1.6pt,navy},
+    lbl/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+    \node[blk,minimum width=2.3cm] (bmem) at (0,2.5)  {Bộ đệm B\\\scriptsize $N\times N\times8$b};
+    \node[blk,minimum width=2.3cm] (amem) at (0,-0.8) {Bộ đệm A\\\scriptsize $N\times N\times8$b};
+    \node[blk,minimum width=2.6cm] (skB)  at (6.8,2.5) {Skew B \scriptsize(cột $j$ trễ $j$)};
+    \node[blk,minimum width=1.8cm] (skA)  at (3.3,-0.8) {Skew A\\\scriptsize hàng $i$ trễ $i$};
+    \node[draw=navy,fill=navy!10,thick,rounded corners=2pt,minimum width=3.0cm,minimum height=3.2cm] (arr) at (6.8,-0.8) {};
+    \node[font=\scriptsize\bfseries,anchor=north] at (arr.north) {Mảng systolic $N\times N$};
+    \foreach \r in {0,1,2} \foreach \c in {0,1,2}
+      \node[draw=navy,fill=white,minimum size=0.58cm,font=\tiny,inner sep=0]
+        at ($(arr.center)+(\c*0.8-0.8,0.55-\r*0.8)$) {PE};
+    \node[blk,minimum width=1.8cm] (mux) at (10.2,-0.8) {Bộ chọn\\kết quả\\\scriptsize $N^2\!:\!1$};
+    \node[ctl,minimum width=4.4cm,minimum height=1.0cm] (fsm) at (2.6,-3.6)
+      {FSM điều khiển\\\scriptsize IDLE$\to$CLEAR$\to$FEED$\to$DRAIN$\to$DONE};
+    \draw[ar] (-2.3,0.85) node[left,font=\scriptsize,align=right]{\sig{wr\_row}\\\sig{wr\_col}\\\sig{wr\_data}} -- (-1.65,0.85);
+    \draw[thick] (-1.65,2.5) -- (-1.65,-0.8);
+    \draw[ar] (-1.65,2.5) -- (bmem.west);
+    \draw[ar] (-1.65,-0.8) -- (amem.west);
+    \draw[ar] (-2.3,3.1) node[left,font=\scriptsize]{\sig{b\_we}} -| ($(bmem.north west)+(0.4,0)$);
+    \draw[ar] (-2.3,-1.9) node[left,font=\scriptsize]{\sig{a\_we}} -| ($(amem.south west)+(0.4,0)$);
+    \draw[bus] (bmem) -- node[lbl,above=1pt]{hàng $k$ của B} (skB);
+    \draw[bus] (amem) -- node[lbl,above=1pt]{cột $k$} (skA);
+    \draw[bus] (skB) -- node[lbl,right=2pt]{\sig{b\_col}} (arr.north);
+    \draw[bus] (skA) -- node[lbl,above=1pt]{\sig{a\_row}} (arr.west);
+    \draw[bus] (arr) -- node[lbl,above=1pt]{\sig{c\_out}} (mux);
+    \draw[ar] (mux.east) -- ++(1.05,0) node[above left=1pt and 0pt,font=\scriptsize]{\sig{rd\_data}};
+    \draw[ar] ($(mux.south)+(0,-0.9)$) node[below,font=\scriptsize]{\sig{rd\_row/col}} -- (mux.south);
+    \draw[ar,hustred] ($(fsm.north)+(0.7,0)$) -- node[lbl,right=1pt]{\sig{k}, \sig{feeding}} (skA.south);
+    \draw[ar,hustred] (fsm.east) -| node[lbl,pos=0.25,above]{\sig{clear}} (arr.south);
+    \draw[ar] (-2.3,-3.6) node[left,font=\scriptsize]{\sig{start}} -- (fsm.west);
+    \draw[ar,hustred] (fsm.south) -- ++(0,-0.5) node[below,font=\scriptsize]{\sig{busy}, \sig{done}, \sig{perf\_cycles}};
+    \begin{scope}[on background layer]
+      \node[draw=black!40,dashed,rounded corners,fit=(bmem)(amem)(fsm)(mux)(arr)(skB),inner sep=8pt,
+            label={[font=\scriptsize\itshape,anchor=north east]north east:matmul\_accel}] {};
+    \end{scope}
+  \end{tikzpicture}}
+\end{frame}
+
+\subsection{Tham số, giao diện và giao thức}
+\begin{frame}{Tham số, giao diện và giao thức sử dụng}
+  \begin{columns}[T]
+    \begin{column}{0.44\textwidth}
+      \footnotesize
+      \begin{tabularx}{\linewidth}{@{}l l X@{}}
+        \toprule
+        \textbf{Tham số} & \textbf{Mặc định} & \textbf{Ý nghĩa} \\
+        \midrule
+        \sig{N} & 4 & Kích thước mảng \\
+        \sig{DW} & 8 & Độ rộng dữ liệu vào \\
+        \sig{ACC\_W} & 32 & Độ rộng tích lũy \\
+        \sig{IW} & $\lceil\log_2 N\rceil$ & Độ rộng chỉ số \\
+        \bottomrule
+      \end{tabularx}
+      \vskip 6pt
+      \begin{block}{Giao thức một lần tính}
+        \footnotesize
+        \begin{enumerate}\setlength{\itemsep}{1pt}
+          \item \textbf{Nạp}: ghi $N^2$ phần tử A và $N^2$ phần tử B, mỗi chu kỳ một phần tử.
+          \item \textbf{Khởi động}: xung \sig{start} khi \sig{busy}=0.
+          \item \textbf{Chờ}: \sig{done}=1 sau đúng $3N$ chu kỳ.
+          \item \textbf{Đọc}: đặt \sig{rd\_row/col}, lấy \sig{rd\_data}.
+        \end{enumerate}
+      \end{block}
+    \end{column}
+    \begin{column}{0.53\textwidth}
+      \scriptsize
+      \begin{tabularx}{\linewidth}{@{}l c c X@{}}
+        \toprule
+        \textbf{Tín hiệu} & \textbf{Hướng} & \textbf{Rộng} & \textbf{Mô tả} \\
+        \midrule
+        \sig{clk}, \sig{rst\_n} & vào & 1 & Xung nhịp; reset bất đồng bộ mức thấp \\
+        \sig{a\_we}, \sig{b\_we} & vào & 1 & Ghi một phần tử vào bộ đệm A / B \\
+        \sig{wr\_row/col} & vào & IW & Chỉ số phần tử được ghi \\
+        \sig{wr\_data} & vào & DW & Giá trị phần tử (bù hai) \\
+        \sig{start} & vào & 1 & Bắt đầu; bị bỏ qua khi đang bận \\
+        \sig{busy} & ra & 1 & FSM khác IDLE \\
+        \sig{done} & ra & 1 & Xung 1 chu kỳ khi có kết quả \\
+        \sig{rd\_row/col} & vào & IW & Địa chỉ phần tử cần đọc \\
+        \sig{rd\_data} & ra & ACC\_W & $C[\text{rd\_row}][\text{rd\_col}]$ \\
+        \sig{perf\_cycles} & ra & 32 & Số chu kỳ lần tính gần nhất \\
+        \bottomrule
+      \end{tabularx}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Phần tử xử lý (PE)}
+\begin{frame}{Phần tử xử lý (PE)}{Bộ nhân có dấu $8\times8\to16$ bit, mở rộng dấu, bộ cộng và thanh ghi tích lũy 32 bit}
+  \begin{columns}[c]
+    \begin{column}{0.50\textwidth}
+      \centering
+      \resizebox{!}{0.70\textheight}{%
+      \begin{tikzpicture}[
+        reg/.style={draw=navy,fill=lightblue,thick,minimum width=0.9cm,minimum height=0.7cm,font=\scriptsize,align=center},
+        op/.style={draw=navy,thick,circle,minimum size=0.75cm,font=\normalsize,inner sep=0},
+        ar/.style={-{Stealth[length=1.8mm]},thick},
+        lbl/.style={font=\scriptsize}]
+        \node[op] (mul) at (0,0) {$\times$};
+        \node[draw=navy,thick,minimum width=1.1cm,minimum height=0.6cm,font=\scriptsize] (sx) at (0,-1.3) {sign-ext};
+        \node[op] (add) at (0,-2.6) {$+$};
+        \node[reg,minimum width=1.4cm] (acc) at (0,-4.0) {\sig{acc}\\32b};
+        \node[reg] (aout) at (3.4,0.9) {\sig{a\_out}};
+        \node[reg] (bout) at (2.0,-5.4) {\sig{b\_out}};
+        \node[draw=hustred,thick,trapezium,trapezium angle=70,minimum width=1.2cm,
+              shape border rotate=270,font=\scriptsize,inner sep=1pt] (and) at (-2.4,-2.8) {AND};
+        \coordinate (ain) at (-3.6,0.9);
+        \coordinate (bin) at (2.0,1.9);
+        \draw[ar,hustred] (ain) node[left,lbl]{\sig{a\_in}} -- (aout.west);
+        \draw[ar,hustred] (-1.2,0.9) |- (mul.west);
+        \fill[hustred] (-1.2,0.9) circle (1.5pt);
+        \draw[ar,okgreen] (bin) node[above,lbl]{\sig{b\_in}} -- (bout.north);
+        \draw[ar,okgreen] (2.0,0) -- (mul.east);
+        \fill[okgreen] (2.0,0) circle (1.5pt);
+        \draw[ar,hustred] (aout.east) -- ++(0.7,0) node[right,lbl]{PE$(i,j{+}1)$};
+        \draw[ar,okgreen] (bout.south) -- ++(0,-0.5) node[below,lbl]{PE$(i{+}1,j)$};
+        \draw[ar] (mul) -- node[right,lbl]{16b} (sx);
+        \draw[ar] (sx) -- node[right,lbl]{32b} (add);
+        \draw[ar] (add) -- (acc);
+        \draw[ar] (acc.east) -- ++(2.4,0) node[right,lbl]{$C_{ij}$};
+        \fill (1.0,-4.0) circle (1.5pt);
+        \draw[ar] (1.0,-4.0) |- (add.east);
+        \draw[ar] (-3.6,-2.6) node[left,lbl]{\sig{a\_vin}} -- ($(and.west)+(0,0.2)$);
+        \draw[ar] (-3.6,-3.0) node[left,lbl]{\sig{b\_vin}} -- ($(and.west)+(0,-0.2)$);
+        \draw[ar,hustred] (and.east) -- ++(0.25,0) |- node[lbl,pos=0.75,above]{en} (acc.west);
+        \draw[ar] (-1.6,-4.7) node[left,lbl]{\sig{clear}} -| node[lbl,pos=0.7,right]{clr} (acc.south);
+      \end{tikzpicture}}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \small
+      Tại mỗi cạnh lên đồng hồ:
+      \[
+        \begin{aligned}
+          a_{\text{out}} &\leftarrow a_{\text{in}}, \quad b_{\text{out}} \leftarrow b_{\text{in}}\\
+          acc &\leftarrow
+          \begin{cases}
+            0 & \text{nếu } \sig{clear}\\
+            acc + \operatorname{sext}_{32}(a_{\text{in}} b_{\text{in}}) & \text{nếu } a_{v} \wedge b_{v}\\
+            acc & \text{ngược lại}
+          \end{cases}
+        \end{aligned}
+      \]
+      \begin{itemize}\setlength{\itemsep}{2pt}
+        \item Bốn thanh ghi chuyển tiếp (\sig{a/b\_out}, \sig{a/b\_vout}) trễ đúng 1 chu kỳ: nhịp ``systolic''.
+        \item \sig{clear} ưu tiên hơn MAC.
+        \item Giữ điều kiện \textbf{valid} để PE đúng cả khi đứng riêng, không phụ thuộc việc bên ngoài đưa số 0 vào.
+        \item Toán hạng khai báo \sig{logic signed}; \sig{ACC\_W'(prod)} mở rộng bit dấu.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Bộ đệm lệch pha và lưới PE}
+\begin{frame}[fragile]{Bộ đệm lệch pha và lưới $N\times N$ PE}{Sinh tự động bằng \sig{generate}, đúng với mọi $N$ (kể cả $N=1$)}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \textbf{\sig{skew\_buffer}}: lane 0 nối thẳng, lane $l$ qua chuỗi $l$ thanh ghi; valid trễ cùng dữ liệu.
+      \vskip 4pt
+      \centering
+      \resizebox{0.9\linewidth}{!}{%
+      \begin{tikzpicture}[
+        reg/.style={draw=navy,fill=lightblue,thick,minimum width=0.7cm,minimum height=0.55cm,font=\scriptsize},
+        ar/.style={-{Stealth[length=1.6mm]},thick}]
+        \foreach \l in {0,1,2,3} {
+          \node[font=\small,anchor=east] (in\l) at (0,-\l*0.85) {\sig{in[\l]}};
+          \node[font=\small,anchor=west] (out\l) at (5.4,-\l*0.85) {\sig{out[\l]} \scriptsize(trễ \l)};
+        }
+        \draw[ar] (in0.east) -- (out0.west);
+        \foreach \l in {1,2,3} {
+          \foreach \s in {1,...,\l} \node[reg] (r\l\s) at (0.4+\s*1.1,-\l*0.85) {R};
+          \draw[ar] (in\l.east) -- (r\l1.west);
+          \ifnum\l>1
+            \foreach \s [count=\sn from 2] in {1,...,\numexpr\l-1\relax} \draw[ar] (r\l\s.east) -- (r\l\sn.west);
+          \fi
+          \draw[ar] (r\l\l.east) -- (out\l.west);
+        }
+      \end{tikzpicture}}
+      \vskip 4pt
+      \raggedright\small
+      Số thanh ghi dữ liệu mỗi bộ:
+      \[ R_{\text{skew}} = DW\cdot\frac{N(N-1)}{2} \]
+      $N=4$: 48 bit dữ liệu + 6 bit valid.
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \textbf{\sig{systolic\_array}}: hai vòng \sig{generate} tạo $N^2$ PE; PE$(i,j)$ đọc \sig{a\_h[i][j]}, \sig{b\_v[i][j]}, ghi sang phải và xuống dưới.
+\begin{lstlisting}[style=hustcode]
+for (i = 0; i < N; i++) begin : g_row
+  for (j = 0; j < N; j++) begin : g_col
+    pe #(.DW(DW), .ACC_W(ACC_W)) u_pe (
+      .clk(clk), .rst_n(rst_n), .clear(clear),
+      .a_in (a_h[i][j]),   .a_vin (a_hv[i][j]),
+      .a_out(a_h[i][j+1]), .a_vout(a_hv[i][j+1]),
+      .b_in (b_v[i][j]),   .b_vin (b_vv[i][j]),
+      .b_out(b_v[i+1][j]), .b_vout(b_vv[i+1][j]),
+      .acc  (acc_ij));
+    assign c_out[i][j] = acc_ij;
+  end
+end
+\end{lstlisting}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Khối điều khiển}
+\begin{frame}{Khối điều khiển: máy trạng thái}{Bộ đếm \sig{cnt} về 0 khi đổi trạng thái; trong FEED nó chính là chỉ số $k$}
+  \begin{columns}[c]
+    \begin{column}{0.54\textwidth}
+      \centering
+      \resizebox{\linewidth}{!}{%
+      \begin{tikzpicture}[
+        st/.style={draw=navy,fill=lightblue,thick,circle,minimum size=1.55cm,font=\small\bfseries,align=center},
+        ar/.style={-{Stealth[length=2mm]},thick},
+        lbl/.style={font=\scriptsize,align=center}]
+        \node[st] (idle)  at (0,0)    {IDLE};
+        \node[st] (clear) at (3.2,0)  {CLEAR};
+        \node[st] (feed)  at (6.4,0)  {FEED};
+        \node[st] (drain) at (9.6,0)  {DRAIN};
+        \node[st] (done)  at (4.8,-3.0) {DONE};
+        \draw[ar] (idle) -- node[lbl,above]{\sig{start}} (clear);
+        \draw[ar] (clear) -- node[lbl,above]{luôn} (feed);
+        \draw[ar] (feed) -- node[lbl,above]{\sig{cnt}$=N{-}1$\\$N>1$} (drain);
+        \draw[ar] (drain) |- node[lbl,pos=0.3,right]{\sig{cnt}$=2N{-}3$} (done);
+        \draw[ar] (feed) -- node[lbl,left,pos=0.4]{\sig{cnt}$=N{-}1$\\$N=1$} (done);
+        \draw[ar] (done) -| node[lbl,pos=0.3,below]{luôn} (idle);
+        \draw[ar] (idle) edge[loop above] node[lbl]{$\overline{\sig{start}}$} (idle);
+        \draw[ar] (feed) edge[loop above] node[lbl]{\sig{cnt}$<N{-}1$} (feed);
+        \draw[ar] (drain) edge[loop above] node[lbl]{\sig{cnt}$<2N{-}3$} (drain);
+        \draw[ar] ($(idle.west)+(-0.8,0)$) node[left,lbl]{\sig{rst\_n}=0} -- (idle);
+      \end{tikzpicture}}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \scriptsize
+      \begin{tabularx}{\linewidth}{@{}l c X@{}}
+        \toprule
+        \textbf{Trạng thái} & \textbf{Chu kỳ} & \textbf{Hoạt động} \\
+        \midrule
+        IDLE & -- & Chờ \sig{start}; host ghi bộ đệm, đọc kết quả \\
+        CLEAR & 1 & \sig{clear}=1: xóa $N^2$ bộ tích lũy \\
+        FEED & $N$ & Chu kỳ $k$: đưa cột $k$ của A, hàng $k$ của B vào skew \\
+        DRAIN & $2N-2$ & Ngừng cấp, chờ dữ liệu đi hết mảng \\
+        DONE & 1 & \sig{done}=1, chốt \sig{perf\_cycles} \\
+        \bottomrule
+      \end{tabularx}
+      \vskip 6pt
+      \small Ngoài pha FEED, dữ liệu đưa vào skew bằng 0 và valid bằng 0.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Phân tích độ trễ}
+\begin{frame}{Phân tích độ trễ và hiệu suất}
+  \[
+    L(N) = \underbrace{1}_{\text{CLEAR}} + \underbrace{N}_{\text{FEED}} + \underbrace{(2N-2)}_{\text{DRAIN}} + \underbrace{1}_{\text{DONE}} = \boxed{3N \text{ chu kỳ}}
+  \]
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \begin{itemize}\setlength{\itemsep}{3pt}
+        \item Dữ liệu cuối vào skew ở chu kỳ FEED $N-1$; MAC cuối ở chu kỳ $3N-3$ $\Rightarrow$ DRAIN cần $(3N-3)-(N-1) = 2N-2$ chu kỳ.
+        \item Mô phỏng cho thấy số chu kỳ đo được khớp đúng $3N$ với mọi $N$ đã thử.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \[
+        \mathrm{TP} = \frac{N^3}{3N} = \frac{N^2}{3}\ \text{MAC/ck}, \qquad U = \frac{1}{3} \approx 33{,}3\%
+      \]
+      \begin{alertblock}{Vì sao chỉ 33\%?}
+        \footnotesize Mỗi PE chỉ bận $N$ trong $3N$ chu kỳ, lúc mặt sóng đi qua. Gối đầu các phép nhân liên tiếp sẽ đưa $U \to 100\%$ (hướng phát triển).
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+\section[Kiểm thử]{Kiểm thử và mô phỏng}
+% ============================================================================
+
+\subsection{Môi trường và kế hoạch kiểm thử}
+\begin{frame}{Môi trường và kế hoạch kiểm thử}{Testbench tự kiểm tra: tự sinh dữ liệu, so với mô hình chuẩn, in PASS/FAIL}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \centering
+      \resizebox{\linewidth}{!}{%
+      \begin{tikzpicture}[
+        blk/.style={draw=navy,fill=lightblue,thick,rounded corners=2pt,align=center,font=\small,minimum height=1.0cm,minimum width=2.6cm},
+        dut/.style={draw=hustred,fill=hustred!8,thick,rounded corners=2pt,align=center,font=\small,minimum height=1.6cm,minimum width=2.8cm},
+        ar/.style={-{Stealth[length=2mm]},thick},
+        lbl/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+        \node[blk] (gen) at (0,0) {Bộ sinh kịch bản\\\scriptsize có hướng / biên / ngẫu nhiên};
+        \node[blk] (drv) at (4.2,0) {Driver\\\scriptsize \sig{load\_mats}, \sig{start}};
+        \node[dut] (dut) at (8.4,0) {DUT\\\sig{matmul\_accel}};
+        \node[blk] (gold) at (4.2,-2.3) {Mô hình chuẩn\\\scriptsize \sig{golden()}: 3 vòng lặp};
+        \node[blk] (mon) at (8.4,-2.3) {Monitor\\\scriptsize \sig{rd\_data}, \sig{perf\_cycles}};
+        \node[blk,minimum width=3.2cm] (sb) at (6.3,-4.4) {Bộ so sánh + thống kê\\\scriptsize PASS/FAIL, số chu kỳ};
+        \draw[ar] (gen) -- node[lbl,above]{$A,B$} (drv);
+        \draw[ar] (drv) -- (dut);
+        \draw[ar] (gen) |- node[lbl,pos=0.75,above]{$A,B$} (gold);
+        \draw[ar] (dut) -- (mon);
+        \draw[ar] (gold) |- node[lbl,pos=0.3,left]{$C_{\text{ref}}$} (sb);
+        \draw[ar] (mon) |- node[lbl,pos=0.3,right]{$C_{\text{DUT}}$} (sb);
+      \end{tikzpicture}}
+      \vskip 6pt
+      \raggedright\scriptsize
+      \begin{itemize}\setlength{\itemsep}{1pt}
+        \item Verilator 5.020 (\sig{--binary --timing -Wall}) và Icarus 12.0 (\sig{-g2012}) chạy chéo.
+        \item Xung nhịp 100\,MHz; đặt dữ liệu ở cạnh xuống, lấy mẫu ở cạnh lên.
+        \item Seed cố định: lỗi luôn tái hiện được.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \scriptsize
+      \begin{tabularx}{\linewidth}{@{}l l X@{}}
+        \toprule
+        \textbf{Cấp} & \textbf{Testbench} & \textbf{Nội dung} \\
+        \midrule
+        Đơn vị & \sig{tb\_pe} & 2000 bộ MAC ngẫu nhiên, valid 90\%, clear 1\%; chuyển tiếp trễ 1 chu kỳ; giá trị biên \\
+        Đơn vị & \sig{tb\_skew\_buffer} & Kiểm tra $\text{out}[l](t) = \text{in}[l](t-l)$ cho dữ liệu và valid \\
+        Tích hợp & \sig{tb\_systolic\_array} & TB tự skew dữ liệu (độc lập với \sig{skew\_buffer}); 20 phép nhân ngẫu nhiên \\
+        Hệ thống & \sig{tb\_matmul\_accel} & Nạp, start, chờ done, đọc; 61 kịch bản mỗi $N$ \\
+        \bottomrule
+      \end{tabularx}
+      \vskip 6pt
+      \small\textbf{Tiêu chí đạt:} 100\% kịch bản PASS ở mọi $N$, độ trễ đo đúng $3N$, không lỗi lint nghiêm trọng.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Kịch bản kiểm thử cấp hệ thống}{Mọi kịch bản có tính toán: so sánh đủ $N^2$ phần tử và kiểm tra \sig{perf\_cycles} $=3N$}
+  \scriptsize
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}
+      \begin{tabularx}{\linewidth}{@{}l l X@{}}
+        \toprule
+        \textbf{ID} & \textbf{Kịch bản} & \textbf{Dữ liệu và mục đích} \\
+        \midrule
+        T1 & \sig{directed} & $A_{ij}=i{+}j{+}1$, $B_{ij}=i{-}j$: dễ tính tay, có số âm \\
+        T2 & \sig{zero} & $A=0$ $\Rightarrow$ $C=0$ \\
+        T3 & \sig{identity} & $A=I$ $\Rightarrow$ $C=B$; kiểm tra chỉ số \\
+        T4 & \sig{max*max} & $A=B=127$ \\
+        T5 & \sig{min*min} & $A=B=-128$: tích lớn nhất $2^{14}$ \\
+        T6 & \sig{min*max} & $-128\times127$: tích âm, mở rộng dấu \\
+        \bottomrule
+      \end{tabularx}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \begin{tabularx}{\linewidth}{@{}l l X@{}}
+        \toprule
+        \textbf{ID} & \textbf{Kịch bản} & \textbf{Dữ liệu và mục đích} \\
+        \midrule
+        T7 & \sig{triangular} & Tam giác trên $\times$ tam giác dưới \\
+        T8 & \sig{start\_busy} & \sig{start} khi bận bị bỏ qua; \sig{done} đúng 1 lần \\
+        T9 & \sig{reset\_midway} & \sig{rst\_n}=0 giữa FEED: về IDLE, acc về 0 \\
+        T10 & \sig{after\_reset} & Chạy lại bình thường sau T9 \\
+        T11 & \sig{random\_0..49} & 50 cặp ngẫu nhiên liên tiếp, không reset \\
+        T12 & \sig{done\_width} & \sig{done} rộng đúng 1 chu kỳ \\
+        \bottomrule
+      \end{tabularx}
+    \end{column}
+  \end{columns}
+  \vskip 10pt
+  \begin{block}{Hồi quy}
+    \footnotesize
+    Hệ thống: $N\in\{1,2,3,4,8,16\}$ trên Verilator và $N\in\{4,5\}$ trên Icarus; đơn vị và tích hợp: $N\in\{4,7\}$.
+    Tập $N$ gồm trường hợp suy biến ($N=1$: không có thanh ghi skew, không có DRAIN), $N$ lẻ, $N$ không phải lũy thừa của 2 và $N$ lớn.
+  \end{block}
+\end{frame}
+
+\subsection{Kết quả kiểm thử}
+\begin{frame}{Kết quả kiểm thử: đơn vị, tích hợp và hồi quy}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \footnotesize
+      \textbf{Đơn vị và tích hợp (Verilator)}\par\vskip 2pt
+      \begin{tabularx}{\linewidth}{@{}l c X c@{}}
+        \toprule
+        \textbf{Testbench} & \textbf{Cấu hình} & \textbf{Số kiểm tra} & \textbf{KQ} \\
+        \midrule
+        \sig{tb\_pe} & DW=8 & 2\,195 & \pass \\
+        \sig{tb\_skew\_buffer} & $N=4$ & 2\,000 & \pass \\
+        \sig{tb\_skew\_buffer} & $N=7$ & 3\,500 & \pass \\
+        \sig{tb\_systolic\_array} & $N=4$ & 20 phép nhân & \pass \\
+        \sig{tb\_systolic\_array} & $N=7$ & 20 phép nhân & \pass \\
+        \bottomrule
+      \end{tabularx}
+      \vskip 8pt
+      \begin{exampleblock}{Tổng kết}
+        488 lần chạy kịch bản hệ thống (366 Verilator, 122 Icarus), hơn 20\,000 phép so sánh phần tử: \textbf{0 lỗi}.
+      \end{exampleblock}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \footnotesize
+      \textbf{Hồi quy cấp hệ thống}\par\vskip 2pt
+      \begin{tabularx}{\linewidth}{@{}X c c c c@{}}
+        \toprule
+        \textbf{Mô phỏng} & $N$ & \textbf{PASS} & \textbf{$L$ đo} & $=3N$ \\
+        \midrule
+        \multirow{6}{*}{Verilator}
+          & 1  & 61/61 & 3  & \checkmark \\
+          & 2  & 61/61 & 6  & \checkmark \\
+          & 3  & 61/61 & 9  & \checkmark \\
+          & 4  & 61/61 & 12 & \checkmark \\
+          & 8  & 61/61 & 24 & \checkmark \\
+          & 16 & 61/61 & 48 & \checkmark \\
+        \midrule
+        \multirow{2}{*}{Icarus}
+          & 4  & 61/61 & 12 & \checkmark \\
+          & 5  & 61/61 & 15 & \checkmark \\
+        \bottomrule
+      \end{tabularx}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Kịch bản \sig{directed} với $N=4$}{Ma trận $C$ in ra khớp với tính tay; 61/61 kịch bản đạt, độ trễ 12 chu kỳ}
+  \begin{columns}[c]
+    \begin{column}{0.52\textwidth}
+      \footnotesize
+      \[
+        A=\begin{pmatrix}1&2&3&4\\2&3&4&5\\3&4&5&6\\4&5&6&7\end{pmatrix},\;
+        B=\begin{pmatrix}0&-1&-2&-3\\1&0&-1&-2\\2&1&0&-1\\3&2&1&0\end{pmatrix}
+      \]
+      \[
+        \Rightarrow\; C=\begin{pmatrix}20&10&0&-10\\26&12&-2&-16\\32&14&-4&-22\\38&16&-6&-28\end{pmatrix}
+      \]
+      \begin{itemize}\setlength{\itemsep}{2pt}
+        \item $C_{00} = 1\cdot0+2\cdot1+3\cdot2+4\cdot3 = 20$
+        \item $C_{33} = 4\cdot(-3)+5\cdot(-2)+6\cdot(-1)+7\cdot0 = -28$
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \centering
+      \includegraphics[height=0.74\textheight,width=\linewidth,keepaspectratio]{system_n4.png}
+      \figcap{\sig{make -s run N=4}: kết quả trên terminal}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Phân tích giản đồ sóng ($N=4$, kịch bản \sig{directed})}
+  \begin{columns}[c]
+    \begin{column}{0.62\textwidth}
+      \centering
+      \includegraphics[height=0.78\textheight,width=\linewidth,keepaspectratio]{waveform_n4.pdf}
+    \end{column}
+    \begin{column}{0.36\textwidth}
+      \small
+      \begin{itemize}\setlength{\itemsep}{4pt}
+        \item FSM: CLEAR (1) $\to$ FEED (4) $\to$ DRAIN (6) $\to$ DONE (1); \sig{done} lên ở chu kỳ thứ $12 = 3N$.
+        \item Đầu ra skew có dạng \textbf{bậc thang}: lane $l$ trễ $l$ chu kỳ, đúng lịch $t=k+i+j$.
+        \item PE$(0,0)$: $0\to2\to8\to20$. PE$(3,3)$ nhận dữ liệu muộn nhất, đạt $-28$ ở chu kỳ 10, ngay trước DONE: DRAIN $2N-2$ là \textbf{vừa đủ}.
+        \item Đối chiếu bằng GTKWave trên cùng file VCD.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Kiểm thử đột biến}
+\begin{frame}{Đánh giá độ nhạy testbench bằng kiểm thử đột biến}{Cố ý cấy từng lỗi vào RTL rồi chạy lại: FAIL nghĩa là testbench bắt được lỗi}
+  \begin{columns}[c]
+    \begin{column}{0.58\textwidth}
+      \footnotesize
+      \begin{tabularx}{\linewidth}{@{}l l X c c@{}}
+        \toprule
+        \textbf{ID} & \textbf{File} & \textbf{Lỗi được cấy} & \textbf{tb hệ thống} & \textbf{tb\_pe} \\
+        \midrule
+        M0 & -- & Bản gốc (đối chứng) & PASS & PASS \\
+        M1 & \sig{matmul\_accel} & DRAIN ngắn 1 chu kỳ & \fail & -- \\
+        M2 & \sig{pe} & Nhân không dấu & \fail & \fail \\
+        M3 & \sig{skew\_buffer} & Mọi lane trễ 1 chu kỳ & \fail & -- \\
+        M4 & \sig{pe} & Bỏ tín hiệu \sig{clear} & \fail & \fail \\
+        M5 & \sig{matmul\_accel} & Tính $A\times B^T$ & \fail & -- \\
+        M6 & \sig{pe} & Bỏ điều kiện valid & \textcolor{hustcrimson}{\textbf{PASS}} & \fail \\
+        \bottomrule
+      \end{tabularx}
+    \end{column}
+    \begin{column}{0.39\textwidth}
+      \begin{alertblock}{M6 lọt qua kiểm thử hệ thống}
+        \footnotesize
+        Ngoài pha FEED dữ liệu luôn bằng 0, nên cộng thêm số 0 không đổi kết quả. Nhưng PE không còn đúng khi đứng riêng: lỗi sẽ lộ ra nếu sau này cho các phép nhân gối đầu nhau.
+      \end{alertblock}
+      \begin{exampleblock}{Kết luận}
+        \footnotesize
+        \sig{tb\_pe} cố tình đưa dữ liệu khác 0 kèm valid = 0 nên bắt được M6.
+        Gộp hai cấp: \textbf{6/6 đột biến bị phát hiện}.
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Các vấn đề gặp phải}
+\begin{frame}{Các vấn đề gặp phải và cách giải quyết}{Tái hiện lại bằng script \sig{problems.sh} trên bản sao tạm, mã nguồn thật không bị sửa}
+  \footnotesize
+  \begin{tabularx}{\textwidth}{@{}c >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X@{}}
+    \toprule
+    & \textbf{Vấn đề} & \textbf{Cách giải quyết} \\
+    \midrule
+    1 & Icarus không chấp nhận chỉ số biến trên mảng packed nhiều chiều (\sig{c\_all[rd\_row][rd\_col]}) & Trải phẳng kết quả thành mảng một chiều, chọn theo \sig{rd\_row*N + rd\_col}: chạy được trên mọi công cụ \\
+    2 & Yosys 0.33 báo lỗi cú pháp ở cổng mảng packed nhiều chiều của \sig{skew\_buffer} & Chuyển sang Verilog-2005 bằng sv2v trước khi tổng hợp; giữ nguyên mã SystemVerilog gốc \\
+    3 & Kịch bản \sig{start\_busy} sai khi $N=1$: phép nhân xong trong 3 chu kỳ, testbench bỏ lỡ \sig{done} (lỗi của TB, không phải DUT) & Giữ \sig{start} cao 2 chu kỳ (chu kỳ 2 chắc chắn rơi vào lúc bận), đếm \sig{done} bằng tiến trình song song \\
+    4 & Đọc \sig{perf\_cycles} sớm 1 chu kỳ: kịch bản đầu báo \sig{cycles=0}, các kịch bản sau che lỗi bằng giá trị cũ & Chờ thêm một cạnh lên sau \sig{done}=1 vì thanh ghi chốt ở cạnh cuối trạng thái DONE \\
+    \bottomrule
+  \end{tabularx}
+\end{frame}
+
+% ============================================================================
+\section[Đánh giá]{Đánh giá thiết kế}
+% ============================================================================
+
+\subsection{Hiệu năng}
+\begin{frame}{Hiệu năng phần tính toán}{Độ trễ đo bằng \sig{perf\_cycles}, so với CPU tuần tự lý tưởng (1 MAC/chu kỳ)}
+  \begin{columns}[c]
+    \begin{column}{0.55\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}r r r r r r@{}}
+        \toprule
+        $N$ & $N^3$ & $L$ đo & TP (MAC/ck) & $U$ & Tăng tốc \\
+        \midrule
+        1  & 1    & 3  & 0,33  & 33,3\% & 0,33$\times$ \\
+        2  & 8    & 6  & 1,33  & 33,3\% & 1,33$\times$ \\
+        3  & 27   & 9  & 3,00  & 33,3\% & 3,00$\times$ \\
+        4  & 64   & 12 & 5,33  & 33,3\% & 5,33$\times$ \\
+        8  & 512  & 24 & 21,33 & 33,3\% & 21,33$\times$ \\
+        16 & 4096 & 48 & 85,33 & 33,3\% & \textbf{85,33$\times$} \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \begin{itemize}\setlength{\itemsep}{4pt}
+        \item Độ trễ tăng \textbf{tuyến tính} theo $N$, khối lượng tính tăng theo $N^3$ $\Rightarrow$ nhanh hơn $N^2/3$ lần.
+        \item $N=16$: nhanh hơn CPU lý tưởng khoảng \textbf{85 lần}.
+        \item Giả định 100\,MHz (chưa phân tích thời gian): mảng $16\times16$ đạt đỉnh $256\times2\times10^8 = 51{,}2$ GOPS.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Ảnh hưởng của việc nạp và đọc dữ liệu}{Giao diện hiện tại chỉ ghi/đọc một phần tử mỗi chu kỳ}
+  \begin{columns}[c]
+    \begin{column}{0.44\textwidth}
+      \small
+      Một phiên đầy đủ: $2N^2$ chu kỳ nạp, $3N$ tính, $N^2$ đọc:
+      \[ L_{\text{phiên}} = 3N^2 + 3N \]
+      \[ S_{\text{phiên}} = \frac{N^3}{3N^2+3N} = \frac{N^2}{3(N+1)} \approx \frac{N}{3} \]
+      \begin{alertblock}{Nút thắt là vào/ra, không phải phần tính}
+        \footnotesize $N=16$: $L_{\text{phiên}} = 816$ chu kỳ, tăng tốc chỉ còn khoảng \textbf{5$\times$} (so với 85$\times$). TPU dùng bộ đệm trên chip lớn và đường dữ liệu rộng chính vì vậy\cite{jouppi2017}.
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \centering
+      \begin{tikzpicture}
+      \begin{loglogaxis}[
+        width=\linewidth, height=0.68\textheight,
+        xlabel={Kích thước mảng $N$}, ylabel={Số chu kỳ},
+        xtick={1,2,4,8,16,32}, xticklabels={1,2,4,8,16,32},
+        tick label style={font=\scriptsize}, label style={font=\scriptsize},
+        legend style={font=\tiny,cells={anchor=west},at={(0.02,0.98)},anchor=north west},
+        grid=major, grid style={black!12},
+        every axis plot/.append style={thick}]
+        \addplot[hustred,domain=1:32,samples=40] {x^3};
+        \addlegendentry{CPU tuần tự lý tưởng: $N^3$}
+        \addplot[hustorange,dashed,domain=1:32,samples=40] {3*x^2+3*x};
+        \addlegendentry{Bộ gia tốc, cả nạp/đọc: $3N^2+3N$}
+        \addplot[navy,domain=1:32,samples=40] {3*x};
+        \addlegendentry{Bộ gia tốc, chỉ tính: $3N$}
+        \addplot[only marks,mark=*,mark size=1.8pt,navy] coordinates {(1,3)(2,6)(3,9)(4,12)(8,24)(16,48)};
+        \addlegendentry{Đo trong mô phỏng}
+      \end{loglogaxis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Tài nguyên phần cứng}
+\begin{frame}{Tài nguyên phần cứng}{sv2v $\to$ Yosys \sig{synth\_xilinx -family xc7} (FPGA Xilinx 7-series)}
+  \begin{columns}[c]
+    \begin{column}{0.52\textwidth}
+      \footnotesize
+      \begin{tabular}{@{}r r r r r r@{}}
+        \toprule
+        $N$ & PE & LUT & FF & DSP48E1 & LUTRAM \\
+        \midrule
+        2  & 4   & 269    & 248    & 4   & 8 \\
+        4  & 16  & 817    & 877    & 16  & 16 \\
+        8  & 64  & 2\,896  & 3\,478  & 64  & 48 \\
+        16 & 256 & 11\,358 & 14\,055 & 256 & 256 \\
+        \bottomrule
+      \end{tabular}
+      \vskip 6pt
+      \begin{itemize}\setlength{\itemsep}{2pt}
+        \item \textbf{DSP48E1 $= N^2$}: mỗi PE dùng đúng một khối DSP cho phép nhân $8\times8$.
+        \item \textbf{FF $\approx 55N^2$}: mỗi PE 50 bit thanh ghi, cộng thêm bộ skew $9N(N-1)$ bit và FSM.
+        \item Bộ đệm A/B không reset nên được đặt vào \textbf{LUTRAM} thay cho flip-flop.
+        \item $N=16$ cần 256 DSP, vừa với Artix-7 XC7A200T (740 DSP).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \centering
+      \begin{tikzpicture}
+      \begin{loglogaxis}[
+        width=\linewidth, height=0.68\textheight,
+        xlabel={Kích thước mảng $N$}, ylabel={Số phần tử},
+        xtick={2,4,8,16}, xticklabels={2,4,8,16},
+        tick label style={font=\scriptsize}, label style={font=\scriptsize},
+        legend style={font=\tiny,cells={anchor=west},at={(0.02,0.98)},anchor=north west},
+        grid=major, grid style={black!12},
+        every axis plot/.append style={thick,mark size=1.8pt}]
+        \addplot[navy,mark=*] coordinates {(2,269)(4,817)(8,2896)(16,11358)};
+        \addlegendentry{LUT}
+        \addplot[hustred,mark=square*] coordinates {(2,248)(4,877)(8,3478)(16,14055)};
+        \addlegendentry{Flip-flop}
+        \addplot[okgreen,mark=triangle*] coordinates {(2,4)(4,16)(8,64)(16,256)};
+        \addlegendentry{DSP48E1}
+        \addplot[black!50,dashed,domain=2:16] {55*x^2};
+        \addlegendentry{$55N^2$ (tham chiếu)}
+      \end{loglogaxis}
+      \end{tikzpicture}
+      \figcap{Tài nguyên tăng theo $N^2$ (độ dốc 2 trên thang log--log)}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Đường tới hạn và hạn chế}
+\begin{frame}{Đường tới hạn và hạn chế}
+  \begin{columns}[T]
+    \begin{column}{0.46\textwidth}
+      \begin{block}{Đường tới hạn}
+        \small
+        \begin{itemize}\setlength{\itemsep}{2pt}
+          \item Trong mảng: thanh ghi vào $\to$ nhân $8\times8$ $\to$ cộng 32 bit $\to$ \sig{acc}, \textbf{không phụ thuộc $N$}.
+          \item Phụ thuộc $N$ nằm ngoài mảng: bộ chọn đọc bộ đệm ($N\!:\!1$) và bộ chọn kết quả ($N^2\!:\!1$), sâu $O(\log N)$, có thể chèn thanh ghi.
+          \item Chưa phân tích thời gian tĩnh trên Vivado nên chưa có $f_{\max}$.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.51\textwidth}
+      \begin{alertblock}{Hạn chế}
+        \small
+        \begin{enumerate}\setlength{\itemsep}{2pt}
+          \item Chỉ nhân ma trận vuông đúng kích thước $N$.
+          \item Hiệu suất PE 33\%: các phép nhân chưa gối đầu nhau.
+          \item Băng thông vào/ra hẹp: nạp và đọc ($3N^2$) lấn át phần tính ($3N$).
+          \item Không ghi bộ đệm khi đang tính (chưa có double buffering).
+          \item Chưa kiểm chứng trên FPGA thật; chưa có số liệu tần số, công suất.
+        \end{enumerate}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+\section[Kết luận]{Kết luận và hướng phát triển}
+% ============================================================================
+
+\subsection{Kết quả đạt được}
+\begin{frame}{Kết quả đạt được}
+  \begin{columns}[T]
+    \begin{column}{0.53\textwidth}
+      \begin{itemize}\setlength{\itemsep}{4pt}
+        \item \textbf{Thiết kế}: 4 module \sig{pe}, \sig{skew\_buffer}, \sig{systolic\_array}, \sig{matmul\_accel}; tham số hóa theo $N$, $DW$, $ACC\_W$; tổng hợp được.
+        \item \textbf{Kiểm thử}: 4 cấp cùng phân tích đột biến, đạt trên Verilator và Icarus với $N$ từ 1 đến 16.
+        \item \textbf{Hiệu năng}: độ trễ đúng $3N$ chu kỳ như tính toán, phần tính nhanh hơn CPU lý tưởng $N^2/3$ lần.
+        \item \textbf{Tài nguyên}: tăng theo $N^2$, mỗi PE đúng một DSP48E1.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{exampleblock}{Bài học 1: tính nhanh chưa phải là tất cả}
+        \footnotesize Mảng $16\times16$ tính nhanh hơn CPU khoảng 85 lần, nhưng do nạp dữ liệu chậm nên cả phiên chỉ nhanh hơn khoảng 5 lần.
+      \end{exampleblock}
+      \begin{exampleblock}{Bài học 2: PASS chưa đủ để tin}
+        \footnotesize Nếu không cấy lỗi, nhóm đã không biết kiểm thử hệ thống bỏ lọt đột biến M6.
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\subsection{Hướng phát triển}
+\begin{frame}{Hướng phát triển}
+  \begin{columns}[T]
+    \begin{column}{0.50\textwidth}
+      \textbf{Chia khối (tiling) cho ma trận lớn}\\[2pt]
+      \small $A\in\mathbb{Z}^{M\times K}$, $B\in\mathbb{Z}^{K\times P}$ chia thành khối $N\times N$ (đệm 0 ở biên):
+      \[ C_{IJ} = \sum_{T=0}^{\lceil K/N\rceil-1} A_{IT}\,B_{TJ} \]
+      Bỏ pha CLEAR giữa các khối $T$ để tích lũy tiếp; thêm bộ điều khiển địa chỉ duyệt khối.
+      \vskip 6pt
+      \normalsize\textbf{Gối đầu các phép nhân (pipelining)}\\[2pt]
+      \small PE$(0,0)$ rảnh sau $N$ chu kỳ: cấp phép nhân mới khi phép cũ đang xả, dùng hai thanh ghi tích lũy luân phiên $\Rightarrow$ $U\to100\%$, thông lượng $N^2$ MAC/chu kỳ.
+    \end{column}
+    \begin{column}{0.47\textwidth}
+      \textbf{Mở rộng băng thông vào/ra}
+      \begin{itemize}\small\setlength{\itemsep}{1pt}
+        \item Ghi một hàng mỗi chu kỳ: nạp từ $2N^2$ xuống $2N$ chu kỳ.
+        \item Double buffering: nạp ma trận kế tiếp khi đang tính.
+        \item Giao diện AXI4-Stream/AXI4-Lite kèm DMA (Zynq, RISC-V).
+      \end{itemize}
+      \vskip 4pt
+      \textbf{Hướng khác}
+      \begin{itemize}\small\setlength{\itemsep}{1pt}
+        \item Hiện thực Weight-Stationary để so sánh.
+        \item Thêm INT4, INT16, bfloat16; khối lượng tử hóa lại.
+        \item Triển khai FPGA thật, phân tích thời gian, đo công suất.
+        \item SystemVerilog Assertions và đo độ phủ chức năng.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+\begin{hustreferencesframe}[from=1, to=3]
+\end{hustreferencesframe}
+
+\begin{hustreferencesframe}[from=4, to=6]
+\end{hustreferencesframe}
+
+% ----------------------------------------------------------------------------
+\begin{hustdarkframe}
+  \centering
+  \vspace*{0.2\paperheight}
+  {\Huge\bfseries\color{white} CẢM ƠN THẦY CÔ\\VÀ CÁC BẠN ĐÃ LẮNG NGHE!\par}
+  \vspace{1.5em}
+  {\large\color{white!85} Hỏi \& đáp\par}
+\end{hustdarkframe}
+
+\end{document}

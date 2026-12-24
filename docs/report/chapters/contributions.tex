@@ -1,0 +1,31 @@
+\addchap{Tóm tắt đóng góp của các thành viên}
+
+Nhóm gồm bốn thành viên và thống nhất mức đóng góp của mỗi người là như nhau (25\%). Vì không có chênh lệch, thứ tự trong \cref{tab:team} không thể hiện người làm nhiều hay ít hơn.
+
+\begin{table}[H]
+\caption{Phân công và mức đóng góp của từng thành viên}\label{tab:team}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\RaggedRight\arraybackslash}p{3.0cm}>{\RaggedRight\arraybackslash}X>{\RaggedRight\arraybackslash}p{3.7cm}r@{}}
+\toprule
+\textbf{Thành viên} & \textbf{Thiết kế, mã nguồn} & \textbf{Báo cáo} & \textbf{Đóng góp} \\
+\midrule
+Giang Minh Quân\newline 202418970 &
+Kiến trúc tổng thể; module \sig{matmul\_accel} (bộ đệm, FSM, bộ đếm hiệu năng); tích hợp; quản lý mã nguồn, Makefile &
+Mục 3.1, 3.5, 3.6; tổng hợp và biên tập & 25\% \\
+\midrule
+Bùi Tiến Đạt\newline 202418866 &
+Module \sig{pe} và \sig{systolic\_array}; testbench đơn vị \sig{tb\_pe} và tích hợp \sig{tb\_systolic\_array} &
+Chương 2; mục 3.2, 3.4 & 25\% \\
+\midrule
+Bùi Văn Phúc\newline 202418962 &
+Module \sig{skew\_buffer} và \sig{tb\_skew\_buffer}; testbench hệ thống \sig{tb\_matmul\_accel}; kịch bản hồi quy và phân tích đột biến &
+Mục 3.3; Chương 4 & 25\% \\
+\midrule
+Trần Văn Huy\newline 202518606 &
+Tổng hợp Yosys (thư viện chung, FPGA); script vẽ giản đồ sóng; thu thập và phân tích số liệu hiệu năng, tài nguyên &
+Chương 1, 5, 6; slide thuyết trình & 25\% \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Mỗi thành viên đều đọc hiểu toàn bộ thiết kế và tham gia rà soát chéo (code review) mã nguồn của thành viên khác trước khi tích hợp. Kế hoạch làm việc theo tuần nằm ở \cref{app:plan}.

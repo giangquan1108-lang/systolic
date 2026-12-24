@@ -1,0 +1,226 @@
+% ============================================================================
+%  BÁO CÁO BÀI TẬP LỚN MÔN KIẾN TRÚC MÁY TÍNH
+%  Thiết kế và mô phỏng bộ gia tốc phần cứng dựa trên kiến trúc Systolic Array
+%  cho phép nhân ma trận bằng SystemVerilog
+% ----------------------------------------------------------------------------
+%  Biên dịch:  xelatex main.tex  (chạy 2 lần để cập nhật mục lục, tham chiếu)
+%         hoặc latexmk -xelatex main.tex
+%  Overleaf : Menu -> Compiler -> XeLaTeX
+% ============================================================================
+% Trình bày theo APA 7 (bài của sinh viên): lề 2,54 cm, Times New Roman 12pt,
+% giãn dòng đôi, thụt đầu dòng 1,27 cm, căn trái, số trang ở góc trên bên phải.
+% Trích dẫn đánh số theo kiểu IEEE.
+\documentclass[a4paper,fontsize=12pt,oneside,listof=totoc,
+               numbers=noendperiod,parskip=false]{scrreprt}
+
+% ---------------- Ngôn ngữ & phông chữ ----------------
+\usepackage{amsmath,amssymb}
+\usepackage{fontspec}
+\usepackage{polyglossia}
+\setdefaultlanguage{vietnamese}
+\setotherlanguage{english}
+% Uu tien Times New Roman (Windows); neu khong co thi dung Liberation, roi den
+% TeX Gyre Termes/Heros va DejaVu Sans Mono di kem TeX Live (deu du dau tieng Viet).
+\IfFontExistsTF{Times New Roman}
+  {\setmainfont{Times New Roman}\setsansfont{Arial}}
+  {\IfFontExistsTF{Liberation Serif}
+  {\setmainfont{Liberation Serif}\setsansfont{Liberation Sans}}
+  {\setmainfont{texgyretermes}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,
+                ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+   \setsansfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,
+                ItalicFont=*-italic,BoldItalicFont=*-bolditalic]}}
+\IfFontExistsTF{DejaVu Sans Mono}
+  {\setmonofont{DejaVu Sans Mono}[Scale=0.85]}
+  {\setmonofont{DejaVuSansMono}[Extension=.ttf,BoldFont=*-Bold,Scale=0.85]}
+
+% ---------------- Trang ----------------
+\usepackage[margin=2.54cm,headheight=24pt,headsep=12pt]{geometry}
+\usepackage{setspace}
+\doublespacing
+\usepackage{ragged2e}                    % căn trái, không căn đều hai bên
+\AtBeginDocument{\RaggedRight\setlength{\parindent}{1.27cm}}
+\hyphenpenalty=10000
+\setlength{\emergencystretch}{3em}
+\usepackage{scrlayer-scrpage}
+\setlength{\footheight}{24pt}
+\pagestyle{scrheadings}
+\clearpairofpagestyles
+\ohead*{\pagemark}
+\setkomafont{pageheadfoot}{\normalfont}
+\setkomafont{disposition}{\normalfont\bfseries}
+% Cấp 1: giữa trang, đậm; cấp 2: trái, đậm; cấp 3: trái, đậm nghiêng;
+% cấp 4: thụt lề, đậm, chữ chạy tiếp trên cùng dòng.
+\setkomafont{chapter}{\normalsize\bfseries}
+\setkomafont{section}{\normalsize\bfseries}
+\setkomafont{subsection}{\normalsize\bfseries\itshape}
+\setkomafont{paragraph}{\normalsize\bfseries}
+\renewcommand*{\raggedchapter}{\centering}
+\renewcommand*{\chapterformat}{\chapapp~\thechapter.\enskip}
+\RedeclareSectionCommand[beforeskip=0pt,afterskip=1sp,afterindent=true]{chapter}
+\RedeclareSectionCommands[beforeskip=0pt plus 2pt,afterskip=1sp,runin=false,
+  afterindent=true]{section,subsection}
+\RedeclareSectionCommand[beforeskip=0pt,indent=1.27cm]{paragraph}
+
+% ---------------- Hình, bảng, màu ----------------
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs,tabularx,multirow,array,longtable,needspace}
+\renewcommand{\tabularxcolumn}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+\usepackage{xcolor}
+\definecolor{hustred}{HTML}{A6192E}
+\definecolor{navy}{HTML}{1F4E79}
+\definecolor{lightblue}{HTML}{DBE8F5}
+\definecolor{lightgray}{HTML}{F2F2F2}
+\definecolor{okgreen}{HTML}{1E7B34}
+\definecolor{codebg}{HTML}{F7F8FA}
+\definecolor{codecomment}{HTML}{6A737D}
+\definecolor{codekw}{HTML}{0033B3}
+\definecolor{codetype}{HTML}{7A3E9D}
+\definecolor{codenum}{HTML}{1750EB}
+% Số hiệu (đậm) ở trên, tên (nghiêng) ở dòng dưới, đặt phía trên hình/bảng, căn trái
+\usepackage[format=plain,labelfont=bf,textfont=it,labelsep=newline,justification=raggedright,
+  singlelinecheck=false,position=above,skip=6pt]{caption}
+\captionsetup{font={normalsize,stretch=1.5}}
+% Trong hình, bảng: giãn dòng đơn
+\usepackage{etoolbox}
+\AtBeginEnvironment{tabular}{\setstretch{1.1}}
+\AtBeginEnvironment{tabularx}{\setstretch{1.1}}
+\AtBeginEnvironment{longtable}{\setstretch{1.1}}
+\AtBeginEnvironment{tikzpicture}{\setstretch{1.0}}
+\AtBeginEnvironment{algorithm}{\setstretch{1.2}}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=1.5em}
+\usepackage[most]{tcolorbox}
+
+% ---------------- TikZ / pgfplots ----------------
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,shapes.geometric,
+                backgrounds,decorations.pathreplacing,automata,matrix}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{groupplots}
+
+% ---------------- Thuật toán ----------------
+\usepackage[ruled,vlined,linesnumbered]{algorithm2e}
+\SetAlgorithmName{Thuật toán}{thuật toán}{Danh sách thuật toán}
+\SetKwInput{KwIn}{Vào}
+\SetKwInput{KwOut}{Ra}
+\SetKwFor{For}{for}{do}{end}
+\SetKwFor{ForPar}{for}{do song song}{end}
+
+% ---------------- Mã nguồn (listings) ----------------
+\usepackage{listings}
+\lstdefinelanguage{SystemVerilog}{
+  morekeywords={module,endmodule,input,output,inout,logic,wire,reg,bit,int,
+    longint,parameter,localparam,assign,always,always_ff,always_comb,
+    always_latch,begin,end,if,else,case,endcase,default,for,foreach,
+    generate,endgenerate,genvar,posedge,negedge,or,and,not,typedef,enum,
+    struct,packed,signed,unsigned,function,endfunction,task,endtask,
+    automatic,return,initial,repeat,while,forever,fork,join,unique,
+    priority,string,real,void,import,package,endpackage,interface,
+    endinterface,modport,new,class,endclass},
+  morekeywords=[2]{\$display,\$finish,\$signed,\$unsigned,\$clog2,
+    \$urandom,\$urandom_range,\$dumpfile,\$dumpvars,\$sformatf,
+    \$test\$plusargs},
+  sensitive=true,
+  morecomment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  morestring=[b]",
+  alsoletter={\$},
+}
+\lstset{
+  basicstyle=\ttfamily\footnotesize\setstretch{1.0},
+  keywordstyle=\color{codekw}\bfseries,
+  keywordstyle=[2]\color{codetype},
+  commentstyle=\color{codecomment}\itshape,
+  stringstyle=\color{okgreen},
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{black!15}, framesep=4pt,
+  numbers=left, numberstyle=\tiny\color{black!45}, numbersep=6pt,
+  xleftmargin=1.6em, framexleftmargin=1.4em,
+  breaklines=true, breakatwhitespace=false, columns=fullflexible,
+  keepspaces=true, showstringspaces=false, tabsize=4,
+  captionpos=t, aboveskip=0.6em, belowskip=0.6em,
+  language=SystemVerilog,
+  extendedchars=true, inputencoding=utf8,
+}
+% XeLaTeX: khai báo các ký tự kẻ khung dùng trong chú thích mã nguồn, nếu không
+% listings sẽ in chúng sai chỗ (tràn lên đầu đoạn mã).
+\makeatletter
+\lst@InputCatcodes
+\def\lst@DefEC{%
+ \lst@CCECUse \lst@ProcessLetter
+  ^^80^^81^^82^^83^^84^^85^^86^^87^^88^^89^^8a^^8b^^8c^^8d^^8e^^8f%
+  ^^90^^91^^92^^93^^94^^95^^96^^97^^98^^99^^9a^^9b^^9c^^9d^^9e^^9f%
+  ^^a0^^a1^^a2^^a3^^a4^^a5^^a6^^a7^^a8^^a9^^aa^^ab^^ac^^ad^^ae^^af%
+  ^^b0^^b1^^b2^^b3^^b4^^b5^^b6^^b7^^b8^^b9^^ba^^bb^^bc^^bd^^be^^bf%
+  ^^c0^^c1^^c2^^c3^^c4^^c5^^c6^^c7^^c8^^c9^^ca^^cb^^cc^^cd^^ce^^cf%
+  ^^d0^^d1^^d2^^d3^^d4^^d5^^d6^^d7^^d8^^d9^^da^^db^^dc^^dd^^de^^df%
+  ^^e0^^e1^^e2^^e3^^e4^^e5^^e6^^e7^^e8^^e9^^ea^^eb^^ec^^ed^^ee^^ef%
+  ^^f0^^f1^^f2^^f3^^f4^^f5^^f6^^f7^^f8^^f9^^fa^^fb^^fc^^fd^^fe^^ff%
+  ^^^^2500^^^^2502^^^^25ba%
+  ^^00}
+\lst@RestoreCatcodes
+\makeatother
+\renewcommand{\lstlistingname}{Đoạn mã}
+\renewcommand{\lstlistlistingname}{Danh sách đoạn mã}
+
+% ---------------- Khác ----------------
+\usepackage{siunitx}
+\sisetup{output-decimal-marker={,},group-separator={.},group-minimum-digits=4}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=navy,citecolor=navy,urlcolor=navy,
+  pdftitle={Bộ gia tốc nhân ma trận dựa trên Systolic Array},
+  pdfauthor={Nhóm BTL Kiến trúc máy tính}}
+\usepackage[english,nameinlink]{cleveref}
+\crefname{figure}{hình}{hình}\Crefname{figure}{Hình}{Hình}
+\crefname{table}{bảng}{bảng}\Crefname{table}{Bảng}{Bảng}
+\crefname{equation}{công thức}{công thức}\Crefname{equation}{Công thức}{Công thức}
+\crefname{chapter}{chương}{chương}\Crefname{chapter}{Chương}{Chương}
+\crefname{appendix}{phụ lục}{phụ lục}\Crefname{appendix}{Phụ lục}{Phụ lục}
+\crefname{section}{mục}{mục}\Crefname{section}{Mục}{Mục}
+\crefname{subsection}{mục}{mục}\Crefname{subsection}{Mục}{Mục}
+\crefname{lstlisting}{đoạn mã}{đoạn mã}\Crefname{lstlisting}{Đoạn mã}{Đoạn mã}
+\crefname{listing}{đoạn mã}{đoạn mã}\Crefname{listing}{Đoạn mã}{Đoạn mã}
+\crefname{algocf}{thuật toán}{thuật toán}\Crefname{algocf}{Thuật toán}{Thuật toán}
+\crefname{algorithm}{thuật toán}{thuật toán}\Crefname{algorithm}{Thuật toán}{Thuật toán}
+
+% Lệnh tiện ích
+\newcommand{\sig}[1]{\texttt{#1}}          % tên tín hiệu / module
+\newcommand{\N}{\ensuremath{N}}
+\newtcolorbox{notebox}[1][]{colback=lightblue!45,colframe=navy,boxrule=0.5pt,
+  arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,fonttitle=\bfseries,#1}
+
+% ============================================================================
+\begin{document}
+
+\input{chapters/titlepage}
+\setcounter{page}{2}
+
+\input{chapters/contributions}
+\input{chapters/preface}
+\clearpage
+\begingroup
+\setstretch{1.15}
+\tableofcontents
+\listoffigures
+\listoftables
+\lstlistoflistings
+\clearpage
+\endgroup
+\input{chapters/abbreviations}
+
+\input{chapters/ch1_overview}
+\input{chapters/ch2_theory}
+\input{chapters/ch3_design}
+\input{chapters/ch4_verification}
+\input{chapters/ch5_evaluation}
+\input{chapters/ch6_conclusion}
+
+\input{chapters/references}
+
+\appendix
+\input{chapters/appendix}
+
+\end{document}

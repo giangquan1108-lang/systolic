@@ -1,0 +1,301 @@
+\chapter{Thiết kế phần cứng}\label{ch:design}
+
+Chương này mô tả thiết kế cụ thể, đi từ sơ đồ tổng thể xuống từng khối. Mã nguồn đầy đủ nằm ở \cref{app:code}.
+
+\section{Kiến trúc tổng thể}
+
+Module top của bộ gia tốc là \sig{matmul\_accel}. Nó gồm năm khối (\cref{fig:top}):
+\begin{enumerate}
+  \item Hai bộ nhớ đệm đầu vào \sig{a\_mem}, \sig{b\_mem}, mỗi bộ lưu $N\times N$ phần tử 8 bit. Host (bộ xử lý điều khiển ở bên ngoài) ghi dữ liệu vào qua cổng \sig{wr\_*}.
+  \item Khối điều khiển (FSM), lần lượt điều phối các pha xóa, cấp dữ liệu, xả và hoàn thành; nó cũng sinh tín hiệu \sig{busy}, \sig{done} và đếm số chu kỳ.
+  \item Hai bộ đệm lệch pha \sig{skew\_buffer}, làm trễ làn (lane) thứ $l$ đi $l$ chu kỳ theo \cref{eq:schedule}.
+  \item Mảng systolic \sig{systolic\_array}: lưới $N\times N$ PE kiểu Output-Stationary.
+  \item Bộ chọn kết quả, đưa ra $C_{ij}$ theo địa chỉ \sig{rd\_row}, \sig{rd\_col}.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\caption{Sơ đồ khối bộ gia tốc nhân ma trận \sig{matmul\_accel}}\label{fig:top}
+\begin{tikzpicture}[
+  blk/.style={draw=navy,fill=lightblue,thick,rounded corners=2pt,align=center,font=\small,minimum height=1.0cm},
+  ctl/.style={draw=hustred,fill=hustred!8,thick,rounded corners=2pt,align=center,font=\small},
+  ar/.style={-{Stealth[length=2mm]},thick},
+  bus/.style={-{Stealth[length=2mm]},line width=1.6pt,navy},
+  lbl/.style={font=\scriptsize,fill=white,inner sep=1pt}]
+  % --- khoi ---
+  \node[blk,minimum width=2.3cm] (bmem) at (0,2.5)  {Bộ đệm B\\\scriptsize $N\times N\times8$b};
+  \node[blk,minimum width=2.3cm] (amem) at (0,-0.8) {Bộ đệm A\\\scriptsize $N\times N\times8$b};
+  \node[blk,minimum width=2.6cm] (skB)  at (6.8,2.5) {Skew B \scriptsize(cột $j$ trễ $j$)};
+  \node[blk,minimum width=1.8cm] (skA)  at (3.3,-0.8) {Skew A\\\scriptsize hàng $i$ trễ $i$};
+  \node[draw=navy,fill=navy!10,thick,rounded corners=2pt,minimum width=3.0cm,minimum height=3.2cm] (arr) at (6.8,-0.8) {};
+  \node[font=\scriptsize\bfseries,anchor=north] at (arr.north) {Mảng systolic $N\times N$};
+  \foreach \r in {0,1,2} \foreach \c in {0,1,2}
+    \node[draw=navy,fill=white,minimum size=0.58cm,font=\tiny,inner sep=0]
+      at ($(arr.center)+(\c*0.8-0.8,0.55-\r*0.8)$) {PE};
+  \node[blk,minimum width=1.8cm] (mux) at (10.2,-0.8) {Bộ chọn\\kết quả\\\scriptsize $N^2\!:\!1$};
+  \node[ctl,minimum width=4.4cm,minimum height=1.0cm] (fsm) at (2.6,-3.6)
+    {FSM điều khiển\\\scriptsize IDLE$\to$CLEAR$\to$FEED$\to$DRAIN$\to$DONE};
+  % --- may chu ghi ---
+  \draw[ar] (-2.3,0.85) node[left,font=\scriptsize,align=right]{\sig{wr\_row}\\\sig{wr\_col}\\\sig{wr\_data}} -- (-1.65,0.85);
+  \draw[thick] (-1.65,2.5) -- (-1.65,-0.8);
+  \draw[ar] (-1.65,2.5) -- (bmem.west);
+  \draw[ar] (-1.65,-0.8) -- (amem.west);
+  \draw[ar] (-2.3,3.1) node[left,font=\scriptsize]{\sig{b\_we}} -| ($(bmem.north west)+(0.4,0)$);
+  \draw[ar] (-2.3,-1.9) node[left,font=\scriptsize]{\sig{a\_we}} -| ($(amem.south west)+(0.4,0)$);
+  % --- duong du lieu ---
+  \draw[bus] (bmem) -- node[lbl,above=1pt]{hàng $k$ của B} (skB);
+  \draw[bus] (amem) -- node[lbl,above=1pt]{cột $k$} (skA);
+  \draw[bus] (skB) -- node[lbl,right=2pt]{\sig{b\_col}} (arr.north);
+  \draw[bus] (skA) -- node[lbl,above=1pt]{\sig{a\_row}} (arr.west);
+  \draw[bus] (arr) -- node[lbl,above=1pt]{\sig{c\_out}} (mux);
+  \draw[ar] (mux.east) -- ++(1.05,0) node[above left=1pt and 0pt,font=\scriptsize]{\sig{rd\_data}};
+  \draw[ar] ($(mux.south)+(0,-0.9)$) node[below,font=\scriptsize]{\sig{rd\_row/col}} -- (mux.south);
+  % --- dieu khien ---
+  \draw[ar,hustred] ($(fsm.north)+(0.7,0)$) -- node[lbl,right=1pt]{\sig{k}, \sig{feeding}} ($(skA.south)+(0,0)$);
+  \draw[ar,hustred] (fsm.east) -| node[lbl,pos=0.25,above]{\sig{clear}} (arr.south);
+  \draw[ar] (-2.3,-3.6) node[left,font=\scriptsize]{\sig{start}} -- (fsm.west);
+  \draw[ar,hustred] (fsm.south) -- ++(0,-0.5) node[below,font=\scriptsize]{\sig{busy}, \sig{done}, \sig{perf\_cycles}};
+  \begin{scope}[on background layer]
+    \node[draw=black!40,dashed,rounded corners,fit=(bmem)(amem)(fsm)(mux)(arr)(skB),inner sep=8pt,
+          label={[font=\scriptsize\itshape,anchor=north east]north east:matmul\_accel}] {};
+  \end{scope}
+\end{tikzpicture}
+\end{figure}
+
+\subsection{Tham số và giao diện}
+
+\Cref{tab:params} là các tham số của thiết kế, \cref{tab:ports} là các tín hiệu vào ra của module top.
+
+\begin{table}[H]
+\centering
+\caption{Tham số của thiết kế}\label{tab:params}
+\begin{tabularx}{\textwidth}{@{}llX@{}}
+\toprule
+\textbf{Tham số} & \textbf{Mặc định} & \textbf{Ý nghĩa} \\
+\midrule
+\sig{N}     & 4  & Kích thước mảng và ma trận ($N\times N$) \\
+\sig{DW}    & 8  & Độ rộng dữ liệu vào (bit, có dấu) \\
+\sig{ACC\_W} & 32 & Độ rộng bộ tích lũy/kết quả (bit, có dấu) \\
+\sig{IW}    & $\lceil\log_2 N\rceil$ & Độ rộng chỉ số hàng/cột (tự tính) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Giao diện tín hiệu của \sig{matmul\_accel}}\label{tab:ports}
+\small
+\begin{tabularx}{\textwidth}{@{}llcX@{}}
+\toprule
+\textbf{Tín hiệu} & \textbf{Hướng} & \textbf{Độ rộng} & \textbf{Mô tả} \\
+\midrule
+\sig{clk}        & vào & 1 & Xung nhịp hệ thống, kích cạnh lên \\
+\sig{rst\_n}     & vào & 1 & Reset bất đồng bộ, tích cực mức thấp \\
+\sig{a\_we}, \sig{b\_we} & vào & 1 & Cho phép ghi một phần tử vào bộ đệm A / B \\
+\sig{wr\_row}, \sig{wr\_col} & vào & IW & Chỉ số hàng, cột của phần tử được ghi \\
+\sig{wr\_data}   & vào & DW & Giá trị phần tử (bù hai) \\
+\sig{start}      & vào & 1 & Xung bắt đầu tính; bị bỏ qua khi đang bận \\
+\sig{busy}       & ra  & 1 & Bằng 1 khi FSM khác IDLE \\
+\sig{done}       & ra  & 1 & Xung rộng 1 chu kỳ khi kết quả sẵn sàng \\
+\sig{rd\_row}, \sig{rd\_col} & vào & IW & Địa chỉ phần tử kết quả cần đọc \\
+\sig{rd\_data}   & ra  & ACC\_W & $C[\text{rd\_row}][\text{rd\_col}]$ (tổ hợp) \\
+\sig{perf\_cycles} & ra & 32 & Số chu kỳ của lần tính gần nhất \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Giao thức sử dụng}
+Một lần tính diễn ra theo bốn bước:
+\begin{enumerate}
+  \item Nạp dữ liệu: ghi $N^2$ phần tử của $A$ (\sig{a\_we}=1) và $N^2$ phần tử của $B$ (\sig{b\_we}=1), mỗi chu kỳ một phần tử, theo thứ tự bất kỳ.
+  \item Khởi động: phát xung \sig{start} rộng 1 chu kỳ khi \sig{busy}=0.
+  \item Chờ: đợi \sig{done}=1 (sau đúng $3N$ chu kỳ).
+  \item Đọc kết quả: đặt \sig{rd\_row}, \sig{rd\_col} và đọc \sig{rd\_data}. Kết quả được giữ nguyên cho tới lần \sig{start} tiếp theo.
+\end{enumerate}
+
+\section{Phần tử xử lý (PE)}\label{sec:pe}
+
+Mỗi PE (\cref{fig:pe}) gồm một bộ nhân có dấu $8\times8\to16$ bit, một bộ mở rộng dấu lên 32 bit, một bộ cộng 32 bit và thanh ghi tích lũy \sig{acc}. Bên cạnh đó là bốn thanh ghi chuyển tiếp \sig{a\_out}, \sig{b\_out}, \sig{a\_vout}, \sig{b\_vout} để truyền dữ liệu sang PE bên phải và bên dưới với độ trễ đúng một chu kỳ, tạo nhịp ``systolic''.
+
+\begin{figure}[htbp]
+\centering
+\caption{Cấu trúc bên trong một phần tử xử lý PE}\label{fig:pe}
+\begin{tikzpicture}[
+  reg/.style={draw=navy,fill=lightblue,thick,minimum width=0.9cm,minimum height=0.7cm,font=\scriptsize,align=center},
+  op/.style={draw=navy,thick,circle,minimum size=0.75cm,font=\normalsize,inner sep=0},
+  ar/.style={-{Stealth[length=1.8mm]},thick},
+  lbl/.style={font=\scriptsize}]
+  \node[op] (mul) at (0,0) {$\times$};
+  \node[draw=navy,thick,minimum width=1.1cm,minimum height=0.6cm,font=\scriptsize] (sx) at (0,-1.3) {sign-ext};
+  \node[op] (add) at (0,-2.6) {$+$};
+  \node[reg,minimum width=1.4cm] (acc) at (0,-4.0) {\sig{acc}\\32b};
+  \node[reg] (aout) at (3.4,0.9) {\sig{a\_out}};
+  \node[reg] (bout) at (2.0,-5.4) {\sig{b\_out}};
+  \node[draw=hustred,thick,trapezium,trapezium angle=70,minimum width=1.2cm,
+        shape border rotate=270,font=\scriptsize,inner sep=1pt] (and) at (-2.4,-2.8) {AND};
+
+  \coordinate (ain) at (-3.6,0.9);
+  \coordinate (bin) at (2.0,1.9);
+  \draw[ar,hustred] (ain) node[left,lbl]{\sig{a\_in}} -- (aout.west);
+  \draw[ar,hustred] (-1.2,0.9) |- (mul.west);
+  \fill[hustred] (-1.2,0.9) circle (1.5pt);
+  \draw[ar,okgreen] (bin) node[above,lbl]{\sig{b\_in}} -- (bout.north);
+  \draw[ar,okgreen] (2.0,0) -- (mul.east);
+  \fill[okgreen] (2.0,0) circle (1.5pt);
+  \draw[ar,hustred] (aout.east) -- ++(0.7,0) node[right,lbl]{tới PE$(i,j{+}1)$};
+  \draw[ar,okgreen] (bout.south) -- ++(0,-0.5) node[below,lbl]{tới PE$(i{+}1,j)$};
+  \draw[ar] (mul) -- node[right,lbl]{16b} (sx);
+  \draw[ar] (sx) -- node[right,lbl]{32b} (add);
+  \draw[ar] (add) -- (acc);
+  \draw[ar] (acc.east) -- ++(2.4,0) node[right,lbl]{\sig{acc} (= $C_{ij}$)};
+  \fill (1.0,-4.0) circle (1.5pt);
+  \draw[ar] (1.0,-4.0) |- (add.east);
+  \draw[ar] (-3.6,-2.6) node[left,lbl]{\sig{a\_vin}} -- ($(and.west)+(0,0.2)$);
+  \draw[ar] (-3.6,-3.0) node[left,lbl]{\sig{b\_vin}} -- ($(and.west)+(0,-0.2)$);
+  \draw[ar,hustred] (and.east) -- ++(0.25,0) |- node[lbl,pos=0.75,above]{en} (acc.west);
+  \draw[ar] (-1.6,-4.7) node[left,lbl]{\sig{clear}} -| node[lbl,pos=0.7,right]{clr} (acc.south);
+  \node[lbl,align=left,anchor=north west,draw=black!30,rounded corners] at (2.6,-1.6)
+    {\sig{a\_vout}, \sig{b\_vout}: thanh ghi\\valid chuyển tiếp (không vẽ)};
+\end{tikzpicture}
+\end{figure}
+
+Hành vi của PE tại mỗi cạnh lên đồng hồ:
+\begin{equation}\label{eq:pe}
+\begin{aligned}
+  a_{\text{out}} &\leftarrow a_{\text{in}}, \qquad b_{\text{out}} \leftarrow b_{\text{in}},\\
+  acc &\leftarrow
+  \begin{cases}
+    0 & \text{nếu } \sig{clear}=1,\\
+    acc + \operatorname{sext}_{32}(a_{\text{in}}\cdot b_{\text{in}}) & \text{nếu } a_{v,\text{in}} \wedge b_{v,\text{in}},\\
+    acc & \text{ngược lại.}
+  \end{cases}
+\end{aligned}
+\end{equation}
+
+Tín hiệu \sig{clear} được ưu tiên hơn phép MAC. Còn tín hiệu valid đi kèm dữ liệu để PE chỉ cộng những giá trị hợp lệ. Thật ra với thiết kế hiện tại, ngoài pha FEED dữ liệu luôn bằng 0, nên bỏ điều kiện valid đi thì kết quả cuối vẫn đúng. Nhóm vẫn giữ điều kiện này vì muốn PE chạy đúng ngay cả khi đứng riêng, không phụ thuộc vào việc khối bên ngoài có đưa số 0 vào hay không. \Cref{sec:mutation} sẽ cho thấy chính lỗi ở điểm này đã lọt qua kiểm thử cấp hệ thống. Phần lõi của PE nằm ở \cref{lst:pe}.
+
+\lstinputlisting[firstline=37,lastline=64,firstnumber=37,
+  caption={Phần lõi của PE (\texttt{pe.sv})},label={lst:pe}]{code/pe.sv}
+
+Phép nhân \sig{a\_in * b\_in} được thực hiện có dấu vì cả hai toán hạng khai báo \sig{logic signed}. Phép ép kiểu \sig{ACC\_W'(prod)} trên một giá trị có dấu sẽ mở rộng bit dấu, nhờ đó các tích âm được cộng đúng.
+
+\section{Bộ đệm lệch pha (skew buffer)}\label{sec:skewhw}
+
+Bộ đệm lệch pha làm đúng theo lịch \cref{eq:schedule}: lane 0 nối thẳng, còn lane $l$ đi qua một chuỗi $l$ thanh ghi (\cref{fig:skewhw}). Tín hiệu valid được làm trễ cùng với dữ liệu. Phần mã sinh các chuỗi thanh ghi này nằm ở \cref{lst:skew}. Số thanh ghi dữ liệu của một bộ skew là
+\begin{equation}\label{eq:skewregs}
+  R_{\text{skew}} = DW\cdot\sum_{l=0}^{N-1} l = DW\cdot\frac{N(N-1)}{2}.
+\end{equation}
+Với $N=4$, $DW=8$: $R_{\text{skew}} = 48$ bit cho mỗi bộ (A hoặc B), cộng thêm 6 bit valid.
+
+\begin{figure}[htbp]
+\centering
+\caption{Bộ đệm lệch pha hình tam giác với $N=4$}\label{fig:skewhw}
+\begin{tikzpicture}[
+  reg/.style={draw=navy,fill=lightblue,thick,minimum width=0.7cm,minimum height=0.55cm,font=\scriptsize},
+  ar/.style={-{Stealth[length=1.6mm]},thick}]
+  \foreach \l in {0,1,2,3} {
+    \node[font=\small,anchor=east] (in\l) at (0,-\l*0.85) {\sig{in[\l]}};
+    \node[font=\small,anchor=west] (out\l) at (5.4,-\l*0.85) {\sig{out[\l]} \scriptsize(trễ \l)};
+  }
+  \draw[ar] (in0.east) -- (out0.west);
+  \foreach \l in {1,2,3} {
+    \foreach \s in {1,...,\l} \node[reg] (r\l\s) at (0.4+\s*1.1,-\l*0.85) {R};
+    \draw[ar] (in\l.east) -- (r\l1.west);
+    \ifnum\l>1
+      \foreach \s [count=\sn from 2] in {1,...,\numexpr\l-1\relax} \draw[ar] (r\l\s.east) -- (r\l\sn.west);
+    \fi
+    \draw[ar] (r\l\l.east) -- (out\l.west);
+  }
+\end{tikzpicture}
+\end{figure}
+
+\Needspace{7\baselineskip}
+\lstinputlisting[firstline=29,lastline=57,firstnumber=29,
+  caption={Sinh chuỗi thanh ghi cho từng lane (\texttt{skew\_buffer.sv})},label={lst:skew}]{code/skew_buffer.sv}
+
+Khối \sig{generate} tạo cho mỗi lane $l \ge 1$ một mảng thanh ghi \sig{d[l-1:0]} dài đúng $l$ phần tử. Nhờ vậy thiết kế đúng với mọi $N$, kể cả trường hợp $N=1$ khi không có thanh ghi nào.
+
+\section{Mảng systolic}\label{sec:array}
+
+Module \sig{systolic\_array} dùng hai vòng \sig{generate} lồng nhau để tạo $N^2$ PE và nối chúng bằng các mảng dây:
+\begin{itemize}
+  \item \sig{a\_h[i][j]}: đầu vào $a$ của PE$(i,j)$; \sig{a\_h[i][0]} là biên trái, \sig{a\_h[i][N]} là đầu ra cuối hàng (bỏ không).
+  \item \sig{b\_v[i][j]}: đầu vào $b$ của PE$(i,j)$; \sig{b\_v[0][j]} là biên trên, \sig{b\_v[N][j]} là đầu ra cuối cột (bỏ không).
+\end{itemize}
+PE$(i,j)$ đọc \sig{a\_h[i][j]}, \sig{b\_v[i][j]} và ghi \sig{a\_h[i][j+1]}, \sig{b\_v[i+1][j]}. Kết quả \sig{c\_out[i][j]} được nối thẳng ra từ thanh ghi \sig{acc} của PE$(i,j)$ (\cref{lst:array}).
+
+\lstinputlisting[firstline=56,lastline=79,firstnumber=56,
+  caption={Sinh lưới $N\times N$ PE (\texttt{systolic\_array.sv})},label={lst:array}]{code/systolic_array.sv}
+
+\section{Khối điều khiển}\label{sec:fsm}
+
+\subsection{Máy trạng thái}
+
+FSM có năm trạng thái (\cref{fig:fsm}, \cref{tab:fsm}). Một bộ đếm dùng chung \sig{cnt} được đặt về 0 mỗi khi chuyển trạng thái; trong FEED nó chính là chỉ số $k$, còn trong DRAIN nó đếm số chu kỳ xả. Logic chuyển trạng thái nằm ở \cref{lst:fsm}.
+
+\begin{figure}[htbp]
+\centering
+\caption{Giản đồ trạng thái của khối điều khiển}\label{fig:fsm}
+\begin{tikzpicture}[
+  st/.style={draw=navy,fill=lightblue,thick,circle,minimum size=1.55cm,font=\small\bfseries,align=center},
+  ar/.style={-{Stealth[length=2mm]},thick},
+  lbl/.style={font=\scriptsize,align=center}]
+  \node[st] (idle)  at (0,0)    {IDLE};
+  \node[st] (clear) at (3.2,0)  {CLEAR};
+  \node[st] (feed)  at (6.4,0)  {FEED};
+  \node[st] (drain) at (9.6,0)  {DRAIN};
+  \node[st] (done)  at (4.8,-3.0) {DONE};
+  \draw[ar] (idle) -- node[lbl,above]{\sig{start}} (clear);
+  \draw[ar] (clear) -- node[lbl,above]{luôn} (feed);
+  \draw[ar] (feed) -- node[lbl,above]{\sig{cnt}$=N{-}1$\\$N>1$} (drain);
+  \draw[ar] (drain) |- node[lbl,pos=0.3,right]{\sig{cnt}$=2N{-}3$} (done);
+  \draw[ar] (feed) -- node[lbl,left,pos=0.4]{\sig{cnt}$=N{-}1$\\$N=1$} (done);
+  \draw[ar] (done) -| node[lbl,pos=0.3,below]{luôn} (idle);
+  \draw[ar] (idle) edge[loop above] node[lbl]{$\overline{\sig{start}}$} (idle);
+  \draw[ar] (feed) edge[loop above] node[lbl]{\sig{cnt}$<N{-}1$} (feed);
+  \draw[ar] (drain) edge[loop above] node[lbl]{\sig{cnt}$<2N{-}3$} (drain);
+  \draw[ar] ($(idle.west)+(-0.8,0)$) node[left,lbl]{\sig{rst\_n}=0} -- (idle);
+\end{tikzpicture}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Ý nghĩa và tín hiệu ra của từng trạng thái}\label{tab:fsm}
+\small
+\begin{tabularx}{\textwidth}{@{}lcX@{}}
+\toprule
+\textbf{Trạng thái} & \textbf{Số chu kỳ} & \textbf{Hoạt động} \\
+\midrule
+IDLE  & -- & Chờ \sig{start}; \sig{busy}=0. Host có thể ghi bộ đệm, đọc kết quả \\
+CLEAR & 1 & \sig{clear}=1: xóa $N^2$ bộ tích lũy về 0 \\
+FEED  & $N$ & \sig{feeding}=1: chu kỳ thứ $k$ đưa cột $k$ của A và hàng $k$ của B vào bộ skew \\
+DRAIN & $2N-2$ & Ngừng cấp dữ liệu, chờ dữ liệu đã vào đi hết qua mảng \\
+DONE  & 1 & \sig{done}=1; chốt \sig{perf\_cycles}; quay về IDLE \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\lstinputlisting[firstline=81,lastline=112,firstnumber=81,
+  caption={Logic chuyển trạng thái và bộ đếm (\texttt{matmul\_accel.sv})},label={lst:fsm}]{code/matmul_accel.sv}
+
+\subsection{Cấp dữ liệu từ bộ đệm}
+
+Trong pha FEED, ở chu kỳ có chỉ số $k$, khối lấy dữ liệu đọc đồng thời cột $k$ của A (phần tử $A[n][k]$, $n=0..N-1$) và hàng $k$ của B (phần tử $B[k][n]$). Ngoài pha FEED, dữ liệu đưa vào bộ skew bằng 0 và valid bằng 0 (\cref{lst:fetch}).
+
+\lstinputlisting[firstline=120,lastline=132,firstnumber=120,
+  caption={Lấy cột $k$ của A và hàng $k$ của B},label={lst:fetch}]{code/matmul_accel.sv}
+
+\section{Phân tích độ trễ}\label{sec:latency}
+
+Theo \cref{tab:fsm}, độ trễ của một phép nhân (tính từ chu kỳ lấy mẫu \sig{start} tới hết chu kỳ DONE) là
+\begin{equation}\label{eq:latency}
+  L(N) \;=\; \underbrace{1}_{\text{CLEAR}} + \underbrace{N}_{\text{FEED}} + \underbrace{(2N-2)}_{\text{DRAIN}} + \underbrace{1}_{\text{DONE}} \;=\; 3N \ \text{chu kỳ}.
+\end{equation}
+Độ dài pha DRAIN suy ra trực tiếp từ \cref{sec:skew}: dữ liệu cuối cùng vào bộ skew ở chu kỳ FEED thứ $N-1$, còn phép MAC cuối diễn ra ở chu kỳ $3N-3$ (tính từ đầu FEED), nên cần thêm $(3N-3)-(N-1) = 2N-2$ chu kỳ. Ở \cref{ch:verif}, số chu kỳ đo được trong mô phỏng khớp chính xác với \cref{eq:latency} cho mọi $N$ đã thử.
+
+Nếu tính từng phép nhân riêng rẽ thì thông lượng và hiệu suất sử dụng PE là:
+\begin{equation}\label{eq:util}
+  \text{TP} = \frac{N^3}{3N} = \frac{N^2}{3}\ \text{MAC/chu kỳ}, \qquad
+  U = \frac{\text{TP}}{N^2} = \frac{1}{3} \approx 33{,}3\%.
+\end{equation}
+Hiệu suất chỉ được 33\% vì trong một phép nhân đơn lẻ, mỗi PE chỉ bận $N$ trong số $3N$ chu kỳ, đúng lúc mặt sóng tính toán đi qua nó. Nếu cho các phép nhân liên tiếp gối đầu lên nhau (pipeline) thì hiệu suất tiến tới 100\%. Nhóm chưa làm phần này; nó được bàn lại ở \cref{ch:conclusion}.

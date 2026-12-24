@@ -1,0 +1,9 @@
+\addchap{Lời nói đầu}
+
+Trong các mô hình học sâu hiện nay, phần lớn thời gian tính toán rơi vào các phép nhân ma trận, tức là hàng loạt phép nhân rồi cộng dồn (MAC). Nếu chạy tuần tự trên một bộ xử lý thông thường, nhân hai ma trận $N\times N$ mất cỡ $N^3$ phép MAC: chỉ cần $N$ tăng gấp đôi là thời gian tăng gấp tám. Vì vậy các hãng lớn đã làm phần cứng riêng cho phép toán này. Bộ xử lý Tensor (TPU) của Google là một ví dụ, nó dùng kiến trúc mảng tâm thu (\emph{systolic array}) mà H.\,T.~Kung và C.\,E.~Leiserson đưa ra từ cuối thập niên 1970. Ý tưởng của kiến trúc này là thay vì một bộ tính thật mạnh, ta dùng một lưới nhiều phần tử xử lý đơn giản, cùng chạy song song và chỉ trao đổi dữ liệu với phần tử bên cạnh.
+
+Trong bài tập lớn này, nhóm em thiết kế một bộ gia tốc nhân ma trận theo kiến trúc đó bằng SystemVerilog, chọn kiểu luồng dữ liệu \emph{Output-Stationary}. Thiết kế đi từ phần tử xử lý nhỏ nhất, qua bộ đệm lệch pha và lưới $N\times N$, tới khối điều khiển và giao diện với bên ngoài. Kích thước $N$ là tham số nên có thể đổi tùy ý. Để chắc chắn mạch chạy đúng, nhóm viết testbench ở nhiều cấp và chạy trên hai trình mô phỏng khác nhau, sau đó tổng hợp thử để xem mạch tốn bao nhiêu tài nguyên trên FPGA.
+
+Báo cáo gồm sáu chương. \Cref{ch:overview} giới thiệu bài toán và mục tiêu của đề tài. \Cref{ch:theory} trình bày phần lý thuyết về mảng systolic và các kiểu luồng dữ liệu. \Cref{ch:design} đi vào chi tiết thiết kế phần cứng. \Cref{ch:verif} nói về cách nhóm kiểm thử và kết quả thu được. \Cref{ch:eval} đánh giá hiệu năng và tài nguyên. \Cref{ch:conclusion} tổng kết và nêu hướng phát triển.
+
+Do thời gian và kinh nghiệm còn hạn chế, báo cáo khó tránh khỏi thiếu sót, nhóm em rất mong nhận được góp ý của thầy. Nhóm em xin chân thành cảm ơn thầy Nguyễn Đình Hân đã hướng dẫn và góp ý trong suốt quá trình thực hiện đề tài.

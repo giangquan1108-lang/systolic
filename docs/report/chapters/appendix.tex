@@ -1,0 +1,109 @@
+\chapter{Kế hoạch làm việc của nhóm}\label{app:plan}
+
+Nhóm làm đề tài trong ba tuần, từ 26/10 đến 15/11/2026. \Cref{tab:plan} liệt kê công việc và người phụ trách, \cref{fig:gantt} là tiến độ tương ứng.
+
+\begin{table}[H]
+\caption{Kế hoạch làm việc theo tuần}\label{tab:plan}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\RaggedRight\arraybackslash}p{2.6cm}>{\RaggedRight\arraybackslash}X>{\RaggedRight\arraybackslash}p{3.2cm}@{}}
+\toprule
+\textbf{Thời gian} & \textbf{Công việc} & \textbf{Phụ trách} \\
+\midrule
+\textbf{Tuần 1}\newline 26/10--01/11
+ & Đọc tài liệu, chọn kiểu Output-Stationary, lập lịch dữ liệu & Cả nhóm \\
+ & Chốt kiến trúc, tham số và giao diện các module & Quân \\
+ & Module \sig{pe} và testbench đơn vị & Đạt \\
+ & Module \sig{skew\_buffer} và testbench đơn vị & Phúc \\
+ & Cài đặt và chạy thử công cụ mô phỏng, tổng hợp & Huy \\
+\midrule
+\textbf{Tuần 2}\newline 02/11--08/11
+ & Module \sig{systolic\_array} và testbench tích hợp & Đạt \\
+ & Module \sig{matmul\_accel}, ghép hệ thống, Makefile & Quân \\
+ & Testbench hệ thống, hồi quy, kiểm thử đột biến & Phúc \\
+ & Tổng hợp bằng Yosys, vẽ giản đồ sóng, thu thập số liệu & Huy \\
+ & Viết bản nháp báo cáo & Cả nhóm \\
+\midrule
+\textbf{Tuần 3}\newline 09/11--15/11
+ & Rà soát chéo mã nguồn và số liệu & Cả nhóm \\
+ & Hoàn thiện, biên tập báo cáo & Quân (tổng hợp), cả nhóm \\
+ & Làm slide và tập thuyết trình & Huy (slide), cả nhóm \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\caption{Tiến độ công việc trong ba tuần}\label{fig:gantt}
+\begin{tikzpicture}[x=0.46cm,y=0.62cm,font=\sffamily\footnotesize]
+  \foreach \w/\a/\t in {0/0/{Tuần 1 (26/10--01/11)},1/7/{Tuần 2 (02/11--08/11)},2/14/{Tuần 3 (09/11--15/11)}}
+    \node[draw=black!30,fill=black!5,minimum width=3.22cm,minimum height=0.6cm,anchor=west,inner sep=0pt,
+      font=\sffamily\scriptsize] at (\a,0) {\t};
+  \foreach \x in {0,7,14,21} \draw[black!30] (\x,-0.5) -- (\x,-7.5);
+  \foreach \r/\a/\b/\n/\c in {
+    1/0/4/{Tài liệu, kiến trúc}/navy,
+    2/3/7/{Module cơ bản, test đơn vị}/navy,
+    3/7/11/{Mảng, module top}/navy,
+    4/9/14/{Kiểm thử hệ thống, đột biến}/okgreen,
+    5/10/14/{Tổng hợp, đo số liệu}/okgreen,
+    6/11/20/{Viết, biên tập báo cáo}/hustred,
+    7/17/21/{Slide, tập thuyết trình}/hustred} {
+    \node[anchor=east] at (-0.3,-\r) {\n};
+    \fill[\c!75] (\a,-\r-0.28) rectangle (\b,-\r+0.28);
+  }
+\end{tikzpicture}
+\end{figure}
+
+\chapter{Hướng dẫn chạy mô phỏng và tổng hợp}\label{app:howto}
+
+Cấu trúc thư mục dự án:
+\begin{lstlisting}[language={},numbers=none,caption={Cấu trúc thư mục}]
+systolic/
+|-- rtl/            pe.sv, skew_buffer.sv, systolic_array.sv, matmul_accel.sv
+|-- tb/             tb_pe.sv, tb_skew_buffer.sv, tb_systolic_array.sv,
+|                   tb_matmul_accel.sv
+|-- sim/            Makefile (mo phong, hoi quy, tong hop)
+|-- scripts/        mutation_test.sh, plot_wave.py, run_evidence.sh,
+|                   save_results.sh
+`-- docs/           report/ (ma nguon LaTeX cua bao cao), slides/,
+                    screenshots_src/ (cau hinh GTKWave)
+\end{lstlisting}
+
+Các lệnh chính (chạy trong thư mục \texttt{sim/}):
+\begin{lstlisting}[language=bash,numbers=none,caption={Lệnh mô phỏng và tổng hợp}]
+make N=8                # mo phong he thong bang Verilator, N = 8
+make unit N=4           # unit test PE, skew buffer, tich hop mang
+make regress            # hoi quy day du (unit + N=1..16 + Icarus)
+make icarus N=5         # mo phong bang Icarus Verilog
+make wave N=4           # xuat wave.vcd (mo bang GTKWave)
+make synth_fpga N=8     # tong hop cho FPGA Xilinx 7-series bang Yosys
+bash ../scripts/mutation_test.sh                     # phan tich dot bien
+python3 ../scripts/plot_wave.py wave.vcd 4 wave.pdf  # ve gian do song
+\end{lstlisting}
+
+Trên ModelSim/QuestaSim có thể chạy trực tiếp:
+\begin{lstlisting}[language=bash,numbers=none,caption={Chạy trên ModelSim/QuestaSim}]
+vlog -sv ../rtl/*.sv ../tb/tb_matmul_accel.sv
+vsim -c -GN=4 tb_matmul_accel -do "run -all; quit"
+\end{lstlisting}
+
+\chapter{Mã nguồn}\label{app:code}
+
+\section{Mã nguồn RTL}
+\Needspace{9\baselineskip}
+\lstinputlisting[caption={pe.sv},label={lst:full_pe}]{code/pe.sv}
+\Needspace{9\baselineskip}
+\lstinputlisting[caption={skew\_buffer.sv},label={lst:full_skew}]{code/skew_buffer.sv}
+\Needspace{9\baselineskip}
+\lstinputlisting[caption={systolic\_array.sv},label={lst:full_array}]{code/systolic_array.sv}
+\Needspace{9\baselineskip}
+\lstinputlisting[caption={matmul\_accel.sv},label={lst:full_top}]{code/matmul_accel.sv}
+
+\section{Testbench}
+\Needspace{9\baselineskip}
+\lstinputlisting[caption={tb\_pe.sv},label={lst:full_tbpe}]{code/tb_pe.sv}
+\Needspace{9\baselineskip}
+\lstinputlisting[caption={tb\_skew\_buffer.sv},label={lst:full_tbskew}]{code/tb_skew_buffer.sv}
+\Needspace{9\baselineskip}
+\lstinputlisting[caption={tb\_systolic\_array.sv},label={lst:full_tbarr}]{code/tb_systolic_array.sv}
+\Needspace{9\baselineskip}
+\lstinputlisting[caption={tb\_matmul\_accel.sv},label={lst:full_tbtop}]{code/tb_matmul_accel.sv}

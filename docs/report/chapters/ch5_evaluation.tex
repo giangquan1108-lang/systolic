@@ -1,0 +1,128 @@
+\chapter{Đánh giá thiết kế}\label{ch:eval}
+
+Khi đã chắc thiết kế chạy đúng, chương này xem nó nhanh đến đâu, tốn bao nhiêu phần cứng, và còn những hạn chế gì.
+
+\section{Hiệu năng}\label{sec:perf}
+
+\Cref{tab:perf} tổng hợp độ trễ đo được bằng bộ đếm \sig{perf\_cycles} trong mô phỏng, so với lý thuyết \cref{eq:latency} và với một CPU tuần tự \emph{lý tưởng} thực hiện 1 phép MAC mỗi chu kỳ (\cref{alg:naive}).
+
+\begin{table}[H]
+\centering
+\caption{Độ trễ và tăng tốc phần tính toán theo kích thước $N$}\label{tab:perf}
+\small
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+$N$ & $N^3$ (MAC) & $L$ đo & $L=3N$ & TP (MAC/ck) & $U$ & Tăng tốc \\
+\midrule
+1  & 1     & 3  & 3  & 0,33  & 33,3\% & 0,33$\times$ \\
+2  & 8     & 6  & 6  & 1,33  & 33,3\% & 1,33$\times$ \\
+3  & 27    & 9  & 9  & 3,00  & 33,3\% & 3,00$\times$ \\
+4  & 64    & 12 & 12 & 5,33  & 33,3\% & 5,33$\times$ \\
+8  & 512   & 24 & 24 & 21,33 & 33,3\% & 21,33$\times$ \\
+16 & 4096  & 48 & 48 & 85,33 & 33,3\% & 85,33$\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Độ trễ chỉ tăng \emph{tuyến tính} theo $N$, trong khi khối lượng tính tăng theo $N^3$, nên phần tính toán nhanh hơn $N^2/3$ lần. Với $N=16$, bộ gia tốc nhanh hơn CPU lý tưởng khoảng 85 lần. Nếu giả định tần số 100\,MHz (chưa phân tích thời gian thực tế), mảng $16\times16$ có hiệu năng đỉnh $256 \times 2 \times 10^8 = 51{,}2$~GOPS (mỗi MAC tính là 2 phép toán).
+
+\subsection{Ảnh hưởng của việc nạp và đọc dữ liệu}
+
+Giao diện hiện tại chỉ ghi/đọc \emph{một phần tử mỗi chu kỳ}, nên một phiên đầy đủ gồm $2N^2$ chu kỳ nạp, $3N$ chu kỳ tính và $N^2$ chu kỳ đọc:
+\begin{equation}\label{eq:total}
+\begin{gathered}
+  L_{\text{phiên}}(N) = 2N^2 + 3N + N^2 = 3N^2 + 3N,\\
+  S_{\text{phiên}} = \frac{N^3}{3N^2+3N} = \frac{N^2}{3(N+1)} \approx \frac{N}{3}.
+\end{gathered}
+\end{equation}
+Với $N=16$, một phiên mất $L_{\text{phiên}} = 816$ chu kỳ, và tăng tốc chỉ còn khoảng $5\times$. Nghĩa là thứ làm chậm hệ thống lúc này là việc đưa dữ liệu vào ra, chứ không phải phần tính. Đây cũng là vấn đề chung của các bộ gia tốc: TPU có bộ đệm trên chip lớn và đường dữ liệu rộng chính là để mảng MAC không phải ``ngồi chờ'' dữ liệu~\cite{jouppi2017}. \Cref{fig:perfplot} so sánh ba trường hợp theo $N$. Một số cách khắc phục được nêu ở \cref{ch:conclusion}.
+
+\begin{figure}[htbp]
+\centering
+\caption{Số chu kỳ cho một phép nhân $N\times N$ (thang log--log)}\label{fig:perfplot}
+\begin{tikzpicture}
+\begin{loglogaxis}[
+  width=0.82\textwidth, height=7.2cm,
+  xlabel={Kích thước mảng $N$}, ylabel={Số chu kỳ},
+  xtick={1,2,4,8,16,32}, xticklabels={1,2,4,8,16,32},
+  legend style={font=\small,cells={anchor=west},at={(0.5,-0.3)},anchor=north,legend columns=2,column sep=6pt},
+  grid=major, grid style={black!12},
+  every axis plot/.append style={thick}]
+  \addplot[hustred,domain=1:32,samples=40] {x^3};
+  \addlegendentry{CPU tuần tự lý tưởng: $N^3$}
+  \addplot[orange!80!black,dashed,domain=1:32,samples=40] {3*x^2+3*x};
+  \addlegendentry{Bộ gia tốc, cả nạp/đọc: $3N^2+3N$}
+  \addplot[navy,domain=1:32,samples=40] {3*x};
+  \addlegendentry{Bộ gia tốc, chỉ tính: $3N$}
+  \addplot[only marks,mark=*,mark size=2.2pt,navy] coordinates {(1,3)(2,6)(3,9)(4,12)(8,24)(16,48)};
+  \addlegendentry{Đo trong mô phỏng}
+\end{loglogaxis}
+\end{tikzpicture}
+\end{figure}
+
+\section{Tài nguyên phần cứng}\label{sec:resources}
+
+Thiết kế được chuyển sang Verilog-2005 bằng sv2v rồi tổng hợp bằng Yosys với lệnh \sig{synth\_xilinx -family xc7} (FPGA Xilinx 7-series). Kết quả ở \cref{tab:res}; \cref{fig:scr_yosys} là báo cáo gốc của Yosys cho trường hợp $N=4$.
+
+\begin{figure}[htbp]
+\centering
+\caption{Báo cáo thống kê của Yosys khi tổng hợp với $N=4$: 16 DSP48E1, 877 flip-flop (FDCE), 16 RAM32M}\label{fig:scr_yosys}
+\includegraphics[width=0.6\textwidth]{figures/screens/yosys_n4.png}
+\end{figure}
+
+
+\begin{table}[H]
+\centering
+\caption{Tài nguyên sau tổng hợp cho FPGA Xilinx 7-series (Yosys 0.33)}\label{tab:res}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+$N$ & Số PE & LUT & Flip-flop & DSP48E1 & LUTRAM \\
+\midrule
+2  & 4   & 269    & 248    & 4   & 8 (RAM32M) \\
+4  & 16  & 817    & 877    & 16  & 16 (RAM32M) \\
+8  & 64  & 2\,896  & 3\,478  & 64  & 48 (RAM64M) \\
+16 & 256 & 11\,358 & 14\,055 & 256 & 256 (RAM64M) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\caption{Tài nguyên tăng theo $N^2$ (thang log--log, độ dốc 2)}\label{fig:resplot}
+\begin{tikzpicture}
+\begin{loglogaxis}[
+  width=0.82\textwidth, height=6.8cm,
+  xlabel={Kích thước mảng $N$}, ylabel={Số phần tử},
+  xtick={2,4,8,16}, xticklabels={2,4,8,16},
+  legend style={font=\small,cells={anchor=west},at={(0.5,-0.3)},anchor=north,legend columns=2,column sep=6pt},
+  grid=major, grid style={black!12},
+  every axis plot/.append style={thick,mark size=2.2pt}]
+  \addplot[navy,mark=*] coordinates {(2,269)(4,817)(8,2896)(16,11358)};
+  \addlegendentry{LUT}
+  \addplot[hustred,mark=square*] coordinates {(2,248)(4,877)(8,3478)(16,14055)};
+  \addlegendentry{Flip-flop}
+  \addplot[okgreen,mark=triangle*] coordinates {(2,4)(4,16)(8,64)(16,256)};
+  \addlegendentry{DSP48E1}
+  \addplot[black!50,dashed,domain=2:16] {55*x^2};
+  \addlegendentry{$55N^2$ (tham chiếu)}
+\end{loglogaxis}
+\end{tikzpicture}
+\end{figure}
+
+Từ \cref{tab:res} và \cref{fig:resplot} có thể rút ra vài nhận xét. Số khối DSP48E1~\cite{ug479} bằng đúng $N^2$, tức mỗi PE dùng đúng một khối DSP cho phép nhân $8\times8$; công cụ đã nhận ra cấu trúc PE như mong muốn. Số flip-flop vào khoảng $55N^2$. Mỗi PE có $2\cdot8 + 2 + 32 = 50$ bit thanh ghi (hai thanh ghi dữ liệu chuyển tiếp, hai bit valid và bộ tích lũy); phần còn lại thuộc về bộ skew ($9N(N-1)$ bit theo \cref{eq:skewregs}) và FSM. Con số thực tế thấp hơn ước lượng này (khoảng 6\% với $N=16$, 10\% với $N=4$) vì hai lý do: các thanh ghi valid có cùng độ trễ luôn bằng nhau nên được gộp lại, và các thanh ghi chuyển tiếp dữ liệu ở cột cuối, hàng cuối của mảng không nối đi đâu nên bị loại bỏ. Số LUT cũng tăng theo $N^2$, chủ yếu do bộ cộng 32 bit trong mỗi PE và bộ chọn kết quả $N^2:1$.
+
+Bộ đệm A và B được đặt vào LUTRAM. Nhóm cố ý không reset hai bộ nhớ này: khi không có reset và chỉ có một cổng ghi, công cụ có thể dùng RAM phân tán thay cho hàng trăm flip-flop. Với $N=16$, thiết kế cần 256 DSP, vẫn vừa với các FPGA tầm trung như Artix-7 XC7A200T (740 DSP).
+
+\section{Đường tới hạn và tần số}
+
+Nhờ kết nối cục bộ, đường tổ hợp dài nhất \emph{bên trong mảng} là: thanh ghi đầu vào $\to$ bộ nhân $8\times8$ $\to$ bộ cộng 32 bit $\to$ thanh ghi \sig{acc}, không phụ thuộc $N$. Các đường phụ thuộc $N$ nằm ngoài mảng: bộ chọn đọc bộ đệm theo chỉ số $k$ (bộ chọn $N:1$) và bộ chọn kết quả $N^2:1$, có độ sâu tăng theo $\log N$ và có thể chèn thanh ghi nếu cần. Nhóm chưa thực hiện phân tích thời gian tĩnh trên công cụ của hãng (Vivado) nên chưa đưa ra con số tần số tối đa.
+
+\section{Hạn chế}\label{sec:limits}
+
+\begin{enumerate}
+  \item Mới chỉ nhân được ma trận vuông đúng kích thước $N$. Ma trận lớn hơn phải chia khối ở phần mềm, hoặc phải thêm khối tiling vào phần cứng.
+  \item Hiệu suất PE chỉ 33\% khi tính từng phép nhân riêng, vì các phép nhân liên tiếp chưa gối đầu được lên nhau.
+  \item Băng thông vào/ra hẹp (1 phần tử mỗi chu kỳ), khiến thời gian nạp và đọc ($3N^2$) lấn át thời gian tính ($3N$).
+  \item Không được ghi bộ đệm trong lúc đang tính: host phải chờ \sig{busy}=0 mới nạp ma trận mới, vì thiết kế chưa có double buffering.
+  \item Chưa kiểm chứng trên phần cứng FPGA thật và chưa có số liệu tần số, công suất.
+\end{enumerate}
